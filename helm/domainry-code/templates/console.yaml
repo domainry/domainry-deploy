@@ -22,6 +22,9 @@ spec:
       labels:
         app: domainry-console
     spec:
+      {{- with .Values.console.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
@@ -32,13 +35,71 @@ spec:
           image: {{ .Values.console.image | quote }}
           env:
             - name: APP_ENV
-              value: development
+              value: production
+            - name: HTTP_UNIFIED_LISTENER
+              value: "true"
             - name: PORT
               value: "31800"
             - name: HTTP_BIND_HOST
               value: 0.0.0.0
+            - name: CORS_ALLOWED_ORIGINS
+              value: {{ printf "%s,%s" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) (trimSuffix "/" (required "console.codeSessionPublicURL is required" .Values.console.codeSessionPublicURL)) | quote }}
             - name: APP_DB_PATH
               value: /app/data/console.db
+            - name: AUTH_DEFAULT_PASSWORD_FILE
+              value: /run/secrets/domainry-console-production/auth-default-password
+            - name: AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED
+              value: "true"
+            - name: AUTH_JWT_SECRET_FILE
+              value: /run/secrets/domainry-console-production/auth-jwt-secret
+            - name: AUTH_JWT_ACTIVE_KID
+              value: {{ required "console.keyIDs.authJWT is required" .Values.console.keyIDs.authJWT | quote }}
+            - name: IDENTITY_DATA_SECRET_KEY_FILE
+              value: /run/secrets/domainry-console-production/identity-data-secret-key
+            - name: IDENTITY_DATA_ACTIVE_KEY_ID
+              value: {{ required "console.keyIDs.identityData is required" .Values.console.keyIDs.identityData | quote }}
+            - name: IDENTITY_OPERATIONS_ACCESS_TOKEN_FILE
+              value: /run/secrets/domainry-console-production/identity-operations-token
+            - name: AUDIT_EXPORT_TOKEN_KEY_FILE
+              value: /run/secrets/domainry-console-production/audit-export-token-key
+            - name: INTEGRATION_SECRET_KEY_FILE
+              value: /run/secrets/domainry-console-production/integration-secret-key
+            - name: INTEGRATION_ACTIVE_KEY_ID
+              value: {{ required "console.keyIDs.integration is required" .Values.console.keyIDs.integration | quote }}
+            - name: KNOWLEDGE_FILE_STORAGE_DRIVER
+              value: {{ required "console.knowledge.storageDriver is required" .Values.console.knowledge.storageDriver | quote }}
+            - name: KNOWLEDGE_S3_REGION
+              value: {{ required "console.knowledge.s3.region is required" .Values.console.knowledge.s3.region | quote }}
+            - name: KNOWLEDGE_S3_BUCKET
+              value: {{ required "console.knowledge.s3.bucket is required" .Values.console.knowledge.s3.bucket | quote }}
+            - name: KNOWLEDGE_S3_FORCE_PATH_STYLE
+              value: {{ .Values.console.knowledge.s3.forcePathStyle | quote }}
+            {{- with .Values.console.knowledge.s3.prefix }}
+            - name: KNOWLEDGE_S3_PREFIX
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.console.knowledge.s3.endpoint }}
+            - name: KNOWLEDGE_S3_ENDPOINT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.console.knowledge.s3.credentials.existingSecret }}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $.Values.console.knowledge.s3.credentials.accessKeyIDKey | quote }}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $.Values.console.knowledge.s3.credentials.secretAccessKeyKey | quote }}
+            - name: AWS_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: {{ $.Values.console.knowledge.s3.credentials.sessionTokenKey | quote }}
+                  optional: true
+            {{- end }}
             - name: DOMAINRY_CODE_CONTROL_ENDPOINT
               value: http://domainry-code-control:31900
             - name: DOMAINRY_CODE_CONTEXT_KEY_FILE
@@ -65,11 +126,8 @@ spec:
               value: {{ .Values.console.codeSessionPublicURL | quote }}
             - name: IDENTITY_BROWSER_RETURN_URLS
               value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
-            - name: IDENTITY_GLOBAL_APPLICATION_SERVICE_CREDENTIALS
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "console.codeEventCredential.existingSecret is required" .Values.console.codeEventCredential.existingSecret | quote }}
-                  key: {{ .Values.console.codeEventCredential.identityCredentialsSecretKey | quote }}
+            - name: IDENTITY_GLOBAL_APPLICATION_SERVICE_CREDENTIALS_FILE
+              value: /run/secrets/domainry-runtime-code-events/identity-global-credentials
             - name: IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES
               value: "domainry-runtime=audience:domainry-console|grant:console.code_events.publish"
           ports:
@@ -82,6 +140,13 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/data
+            - name: production-secrets
+              mountPath: /run/secrets/domainry-console-production
+              readOnly: true
+            - name: code-event-credential
+              mountPath: /run/secrets/domainry-runtime-code-events/identity-global-credentials
+              subPath: identity-global-credentials
+              readOnly: true
             - name: context-key
               mountPath: /run/secrets/domainry-code-context-key
               subPath: key
@@ -106,6 +171,30 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: domainry-console
+        - name: production-secrets
+          secret:
+            secretName: {{ required "console.productionSecrets.existingSecret is required" .Values.console.productionSecrets.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.productionSecrets.authDefaultPasswordKey | quote }}
+                path: auth-default-password
+              - key: {{ .Values.console.productionSecrets.authJWTSecretKey | quote }}
+                path: auth-jwt-secret
+              - key: {{ .Values.console.productionSecrets.identityDataSecretKey | quote }}
+                path: identity-data-secret-key
+              - key: {{ .Values.console.productionSecrets.identityOperationsTokenKey | quote }}
+                path: identity-operations-token
+              - key: {{ .Values.console.productionSecrets.auditExportTokenKey | quote }}
+                path: audit-export-token-key
+              - key: {{ .Values.console.productionSecrets.integrationSecretKey | quote }}
+                path: integration-secret-key
+        - name: code-event-credential
+          secret:
+            secretName: {{ required "console.codeEventCredential.existingSecret is required" .Values.console.codeEventCredential.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.codeEventCredential.identityCredentialsSecretKey | quote }}
+                path: identity-global-credentials
         - name: context-key
           secret:
             secretName: {{ required "console.contextKey.existingSecret is required" .Values.console.contextKey.existingSecret | quote }}

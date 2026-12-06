@@ -207,6 +207,22 @@ helm upgrade --install domainry-code ./helm/domainry-code \
 
 `console.publicURL` 是 Enterprise Console 对浏览器公开的唯一 HTTPS 根地址，Chart 会把它规范为 Identity 的 `<publicURL>/auth/callback`。飞书、OIDC、SAML 登录都先由 Identity 完成 Provider 回调，再把一次性授权码送回这个地址；未登记或与浏览器 Origin 不一致时必须拒绝，不能退回通配回调。Compose 本地默认登记 `localhost` 与 `127.0.0.1:31800`，通过 `DOMAINRY_CONSOLE_BROWSER_RETURN_URLS` 覆盖。
 
+Helm 固定以 `APP_ENV=production` 和 Runtime 单监听模式启动 Console，仍然只有 `31800` 一个 HTTP 服务端口。`console.publicURL` 与 `console.codeSessionPublicURL` 必须是没有路径的 HTTPS 根 Origin；二者会组成精确 CORS allowlist。嵌入式 Identity 不再要求自己的三组监听，但生产账号、JWT、Identity 数据加密、Operations、Audit 与 Integration 密钥仍必须彼此独立，并由一个现有 Secret 以文件方式挂载：
+
+```bash
+kubectl create secret generic domainry-console-production \
+  --from-file=auth-default-password=./secrets/console-admin-password \
+  --from-file=auth-jwt-secret=./secrets/console-jwt-secret \
+  --from-file=identity-data-secret-key=./secrets/identity-data-secret \
+  --from-file=identity-operations-token=./secrets/identity-operations-token \
+  --from-file=audit-export-token-key=./secrets/audit-export-token-key \
+  --from-file=integration-secret-key=./secrets/integration-secret-key
+```
+
+这些文件不能复用相同材料。Chart 默认从 `console.productionSecrets.existingSecret` 读取它们，并要求首次生产凭据轮换；开发环境的固定 `admin@example.com / Domainry!123` 不作为 Kubernetes 生产密码。
+
+生产 Knowledge 原件固定使用 S3。默认通过 `console.serviceAccountName` 对接 Pod/Workload Identity；设置 `console.knowledge.s3.region`、`bucket`、可选 `prefix`/`endpoint`/`forcePathStyle`。只有不具备工作负载身份时才配置 `console.knowledge.s3.credentials.existingSecret`，其默认键为 `access-key-id`、`secret-access-key` 和可选 `session-token`。静态凭据不会写入 values 文件。
+
 Control 只签短期、限定 Node/Workspace/Runtime 的 Relay 票据。Node 主动建立出站隧道；Client 先尝试 Runtime 直连，网络失败后自动走 Relay。HTTP 路径、请求体和 ACP WebSocket 帧使用 Runtime 短期访问票据派生的 AES-256-GCM 密钥端到端加密，Relay 不持有解密密钥。
 
 Helm 的 `networkPolicy.enabled` 默认关闭，避免在没有声明入口控制器来源时误断客户端连接。启用后，Control 只接受同命名空间 Node 和 Console；外部 Ingress/Gateway 必须通过 `networkPolicy.additionalConsoleIngress` 进入 Console，不能直接加入 Control。Guard、Usage 和 Console 编码事件入口的调用方实际是宿主 Docker Runtime，不具备 Node Pod 标签，因此必须把企业 Node 网段写入 `networkPolicy.runtimeHostCidrs`；该网段会获得 Guard `31930`、Usage `31941` 和 Console `31800` 的入口，其他特殊来源通过对应的 additional ingress 显式加入。Node egress 只允许 Control、Relay、Guard、Secret、Usage 和 DNS，Runtime 的其他流量仍由宿主 Docker 的独立网络策略管理。

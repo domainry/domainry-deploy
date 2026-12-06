@@ -18,8 +18,34 @@ console:
   storage: 10Gi
   nodePort: 31800
   publicURL: https://console.example.com
+  serviceAccountName: ""
   monitoringEndpoint: http://domainry-monitoring:8090
   codeSessionPublicURL: https://code.example.com/
+  productionSecrets:
+    existingSecret: domainry-console-production
+    authDefaultPasswordKey: auth-default-password
+    authJWTSecretKey: auth-jwt-secret
+    identityDataSecretKey: identity-data-secret-key
+    identityOperationsTokenKey: identity-operations-token
+    auditExportTokenKey: audit-export-token-key
+    integrationSecretKey: integration-secret-key
+  keyIDs:
+    authJWT: console-jwt-v1
+    identityData: console-identity-data-v1
+    integration: console-integration-v1
+  knowledge:
+    storageDriver: s3
+    s3:
+      region: us-east-1
+      bucket: domainry-console-documents
+      prefix: domainry-console
+      endpoint: ""
+      forcePathStyle: false
+      credentials:
+        existingSecret: ""
+        accessKeyIDKey: access-key-id
+        secretAccessKeyKey: secret-access-key
+        sessionTokenKey: session-token
   contextKey:
     existingSecret: domainry-code-context-key
     secretKey: key
