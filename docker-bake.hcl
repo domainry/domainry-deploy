@@ -1,5 +1,5 @@
 variable "VERSION" {
-  default = "0.1.0"
+  default = "0.1.1"
 }
 
 group "default" {
@@ -9,25 +9,25 @@ group "default" {
 target "guard" {
   context = "../domainry-guard"
   dockerfile = "deploy/Containerfile"
-  tags = ["domainry/guard:${VERSION}"]
+  tags = ["ghcr.io/domainry/guard:${VERSION}"]
 }
 
 target "control" {
   context = "../domainry-code-control"
   dockerfile = "deploy/Containerfile"
-  tags = ["domainry/code-control:${VERSION}"]
+  tags = ["ghcr.io/domainry/code-control:${VERSION}"]
 }
 
 target "model" {
   context = "../domainry-model"
   dockerfile = "Containerfile"
-  tags = ["domainry/model:${VERSION}"]
+  tags = ["ghcr.io/domainry/model:${VERSION}"]
 }
 
 target "node" {
   context = "../domainry-code-node"
   dockerfile = "deploy/Containerfile"
-  tags = ["domainry/code-node:${VERSION}"]
+  tags = ["ghcr.io/domainry/code-node:${VERSION}"]
 }
 
 target "console" {
@@ -37,13 +37,13 @@ target "console" {
   args = {
     DOMAINRY_CONSOLE_VERSION = "${VERSION}"
   }
-  tags = ["domainry/console:${VERSION}"]
+  tags = ["ghcr.io/domainry/console:${VERSION}"]
 }
 
 target "relay" {
   context = "../domainry-code-relay"
   dockerfile = "deploy/Containerfile"
-  tags = ["domainry/code-relay:${VERSION}"]
+  tags = ["ghcr.io/domainry/code-relay:${VERSION}"]
 }
 
 target "runtime" {
@@ -52,17 +52,17 @@ target "runtime" {
   args = {
     DOMAINRY_CODE_VERSION = "${VERSION}"
   }
-  tags = ["domainry/code-runtime:${VERSION}"]
+  tags = ["ghcr.io/domainry/code-runtime:${VERSION}"]
 }
 
 target "secret" {
   context = "../domainry-secret"
   dockerfile = "Containerfile"
-  tags = ["domainry/secret:${VERSION}"]
+  tags = ["ghcr.io/domainry/secret:${VERSION}"]
 }
 
 target "usage" {
   context = "../domainry-usage"
   dockerfile = "Containerfile"
-  tags = ["domainry/usage:${VERSION}"]
+  tags = ["ghcr.io/domainry/usage:${VERSION}"]
 }

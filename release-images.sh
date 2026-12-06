@@ -3,7 +3,7 @@ set -euo pipefail
 
 release_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 release_version="$(tr -d '[:space:]' < "${release_root}/VERSION")"
-release_registry="${DOMAINRY_REGISTRY:-domainry}"
+release_registry="${DOMAINRY_REGISTRY:-ghcr.io/domainry}"
 release_output="${release_root}/dist"
 
 command -v docker >/dev/null

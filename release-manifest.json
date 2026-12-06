@@ -1,16 +1,16 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "protocolVersion": "2.7.0",
   "images": {
-    "control": "domainry/code-control:0.1.0",
-    "guard": "domainry/guard:0.1.0",
-    "model": "domainry/model:0.1.0",
-    "node": "domainry/code-node:0.1.0",
-    "console": "domainry/console:0.1.0",
-    "relay": "domainry/code-relay:0.1.0",
-    "runtime": "domainry/code-runtime:0.1.0",
-    "secret": "domainry/secret:0.1.0",
-    "usage": "domainry/usage:0.1.0"
+    "control": "ghcr.io/domainry/code-control:0.1.1",
+    "guard": "ghcr.io/domainry/guard:0.1.1",
+    "model": "ghcr.io/domainry/model:0.1.1",
+    "node": "ghcr.io/domainry/code-node:0.1.1",
+    "console": "ghcr.io/domainry/console:0.1.1",
+    "relay": "ghcr.io/domainry/code-relay:0.1.1",
+    "runtime": "ghcr.io/domainry/code-runtime:0.1.1",
+    "secret": "ghcr.io/domainry/secret:0.1.1",
+    "usage": "ghcr.io/domainry/usage:0.1.1"
   },
   "runtime": {
     "workspacePath": "/workspace",
