@@ -27,6 +27,7 @@ secret_ref="${release_registry}/secret:${release_version}"
 usage_ref="${release_registry}/usage:${release_version}"
 
 VERSION="${release_version}" docker buildx bake \
+  --allow=fs.read=.. \
   --file "${release_root}/docker-bake.hcl" \
   --set "control.tags=${control_ref}" \
   --set "guard.tags=${guard_ref}" \

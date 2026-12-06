@@ -19,6 +19,12 @@ console:
   nodePort: 31800
   publicURL: https://console.example.com
   serviceAccountName: ""
+  initialTenant:
+    requestID: initial-tenant
+    code: enterprise
+    name: Domainry Enterprise
+    adminLoginID: admin@example.com
+    adminName: Administrator
   monitoringEndpoint: http://domainry-monitoring:8090
   codeSessionPublicURL: https://code.example.com/
   productionSecrets:

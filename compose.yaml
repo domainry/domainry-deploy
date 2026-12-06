@@ -146,6 +146,16 @@ services:
       PORT: 31800
       HTTP_BIND_HOST: 0.0.0.0
       APP_DB_PATH: /app/data/console.db
+      UPLOAD_DIR: /app/data/uploads
+      DELIVERY_ATTACHMENT_STORAGE_PATH: /app/data/delivery-attachments
+      AUTH_DEFAULT_PASSWORD: Domainry!123
+      AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED: "false"
+      INITIAL_TENANT_REQUEST_ID: docker-local-initial-tenant
+      INITIAL_TENANT_CODE: enterprise
+      INITIAL_TENANT_NAME: Domainry Enterprise
+      INITIAL_TENANT_ADMIN_LOGIN_ID: admin@example.com
+      INITIAL_TENANT_ADMIN_NAME: Administrator
+      INITIAL_TENANT_CREDENTIAL_FILE: /app/data/initial-tenant-credential.json
       DOMAINRY_CODE_CONTROL_ENDPOINT: http://control:31900
       DOMAINRY_CODE_CONTEXT_KEY_FILE: /run/secrets/domainry-code-context-key
       DOMAINRY_GUARD_ENDPOINT: http://guard:31930

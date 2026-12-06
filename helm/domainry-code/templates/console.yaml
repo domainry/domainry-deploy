@@ -46,6 +46,22 @@ spec:
               value: {{ printf "%s,%s" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) (trimSuffix "/" (required "console.codeSessionPublicURL is required" .Values.console.codeSessionPublicURL)) | quote }}
             - name: APP_DB_PATH
               value: /app/data/console.db
+            - name: UPLOAD_DIR
+              value: /app/data/uploads
+            - name: DELIVERY_ATTACHMENT_STORAGE_PATH
+              value: /app/data/delivery-attachments
+            - name: INITIAL_TENANT_REQUEST_ID
+              value: {{ required "console.initialTenant.requestID is required" .Values.console.initialTenant.requestID | quote }}
+            - name: INITIAL_TENANT_CODE
+              value: {{ required "console.initialTenant.code is required" .Values.console.initialTenant.code | quote }}
+            - name: INITIAL_TENANT_NAME
+              value: {{ required "console.initialTenant.name is required" .Values.console.initialTenant.name | quote }}
+            - name: INITIAL_TENANT_ADMIN_LOGIN_ID
+              value: {{ required "console.initialTenant.adminLoginID is required" .Values.console.initialTenant.adminLoginID | quote }}
+            - name: INITIAL_TENANT_ADMIN_NAME
+              value: {{ required "console.initialTenant.adminName is required" .Values.console.initialTenant.adminName | quote }}
+            - name: INITIAL_TENANT_CREDENTIAL_FILE
+              value: /app/data/initial-tenant-credential.json
             - name: AUTH_DEFAULT_PASSWORD_FILE
               value: /run/secrets/domainry-console-production/auth-default-password
             - name: AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED
