@@ -7,14 +7,14 @@ group "default" {
 }
 
 target "guard" {
-  context = ".."
-  dockerfile = "domainry-guard/deploy/Containerfile"
+  context = "../domainry-guard"
+  dockerfile = "deploy/Containerfile"
   tags = ["domainry/guard:${VERSION}"]
 }
 
 target "control" {
-  context = ".."
-  dockerfile = "domainry-code-control/deploy/Containerfile"
+  context = "../domainry-code-control"
+  dockerfile = "deploy/Containerfile"
   tags = ["domainry/code-control:${VERSION}"]
 }
 
@@ -25,14 +25,15 @@ target "model" {
 }
 
 target "node" {
-  context = ".."
-  dockerfile = "domainry-code-node/deploy/Containerfile"
+  context = "../domainry-code-node"
+  dockerfile = "deploy/Containerfile"
   tags = ["domainry/code-node:${VERSION}"]
 }
 
 target "console" {
   context = "../domainry-console"
   dockerfile = "Containerfile"
+  secret = ["id=github_token,env=GITHUB_TOKEN"]
   args = {
     DOMAINRY_CONSOLE_VERSION = "${VERSION}"
   }
@@ -40,14 +41,14 @@ target "console" {
 }
 
 target "relay" {
-  context = ".."
-  dockerfile = "domainry-code-relay/deploy/Containerfile"
+  context = "../domainry-code-relay"
+  dockerfile = "deploy/Containerfile"
   tags = ["domainry/code-relay:${VERSION}"]
 }
 
 target "runtime" {
-  context = ".."
-  dockerfile = "domainry-code/deploy/runtime/Containerfile"
+  context = "../domainry-code"
+  dockerfile = "deploy/runtime/Containerfile"
   args = {
     DOMAINRY_CODE_VERSION = "${VERSION}"
   }
