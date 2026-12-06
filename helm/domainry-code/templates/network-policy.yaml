@@ -1,0 +1,229 @@
+{{ if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-code-control
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-code-control
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-node
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+      ports:
+        - protocol: TCP
+          port: 31900
+    {{ with .Values.networkPolicy.additionalControlIngress }}
+{{ toYaml . | nindent 4 }}
+    {{ end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-console
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-console
+  policyTypes:
+    - Ingress
+  {{- if or .Values.networkPolicy.additionalConsoleIngress .Values.networkPolicy.runtimeHostCidrs }}
+  ingress:
+    - from:
+      {{- with .Values.networkPolicy.additionalConsoleIngress }}
+{{ toYaml .Values.networkPolicy.additionalConsoleIngress | nindent 8 }}
+      {{- end }}
+      {{- range .Values.networkPolicy.runtimeHostCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+      {{- end }}
+      ports:
+        - protocol: TCP
+          port: 31800
+  {{- else }}
+  ingress: []
+  {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-code-node
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-code-node
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-control
+      ports:
+        - protocol: TCP
+          port: 31900
+    - to:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-relay
+      ports:
+        - protocol: TCP
+          port: 31910
+    - to:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-guard
+      ports:
+        - protocol: TCP
+          port: 31930
+    - to:
+        - podSelector:
+            matchLabels:
+              app: domainry-secret
+      ports:
+        - protocol: TCP
+          port: 31942
+    {{- range .Values.networkPolicy.runtimeHostCidrs }}
+    - to:
+        - ipBlock:
+            cidr: {{ . | quote }}
+      ports:
+        - protocol: TCP
+          port: 31941
+    {{- end }}
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-model
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-model
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-control
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+      ports:
+        - protocol: TCP
+          port: 31940
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-secret
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-secret
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-node
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+      ports:
+        - protocol: TCP
+          port: 31942
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-usage
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-usage
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-node
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+        {{- range .Values.networkPolicy.runtimeHostCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 31941
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-code-guard
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-code-guard
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-node
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+        {{- range .Values.networkPolicy.runtimeHostCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 31930
+    {{ with .Values.networkPolicy.additionalGuardIngress }}
+{{ toYaml . | nindent 4 }}
+    {{ end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: domainry-code-relay
+spec:
+  podSelector:
+    matchLabels:
+      app: domainry-code-relay
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: domainry-code-node
+      ports:
+        - protocol: TCP
+          port: 31910
+    {{ with .Values.networkPolicy.additionalRelayIngress }}
+{{ toYaml . | nindent 4 }}
+    {{ end }}
+{{ end }}

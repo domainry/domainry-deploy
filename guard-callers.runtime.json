@@ -1,0 +1,16 @@
+{
+  "contract_version": "guard-service-callers-v1",
+  "callers": [
+    {
+      "caller_id": "domainry-code-runtime",
+      "token_file": "/run/secrets/domainry-guard-service-token",
+      "operations": ["evaluate", "admission"],
+      "allowed_sources": ["desktop", "web", "mobile", "agent", "automation", "integration", "api"]
+    },
+    {
+      "caller_id": "domainry-console",
+      "token_file": "/run/secrets/domainry-guard-console-token",
+      "operations": ["evidence", "review", "feedback", "policy", "detector"]
+    }
+  ]
+}

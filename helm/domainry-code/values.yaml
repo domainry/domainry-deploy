@@ -1,0 +1,131 @@
+version: 0.1.0
+
+control:
+  image: domainry/code-control:0.1.0
+  replicas: 1
+  storage: 10Gi
+  runtimeConversationKey:
+    existingSecret: domainry-runtime-conversation-key
+    signingKey: signing-key
+    publicKey: public-key
+  nodeEnrollmentKey:
+    existingSecret: domainry-node-enrollment-key
+    secretKey: key
+
+console:
+  image: domainry/console:0.1.0
+  replicas: 1
+  storage: 10Gi
+  nodePort: 31800
+  publicURL: https://console.example.com
+  monitoringEndpoint: http://domainry-monitoring:8090
+  codeSessionPublicURL: https://code.example.com/
+  contextKey:
+    existingSecret: domainry-code-context-key
+    secretKey: key
+  modelToken:
+    existingSecret: domainry-model-console-token
+    secretKey: token
+  usageToken:
+    existingSecret: domainry-usage-console-token
+    secretKey: token
+  secretToken:
+    existingSecret: domainry-secret-console-token
+    secretKey: token
+  codeEventCredential:
+    existingSecret: domainry-runtime-code-events
+    identityCredentialsSecretKey: identity-global-credentials
+    serviceCredentialSecretKey: service-credential
+
+model:
+  image: domainry/model:0.1.0
+  storage: 10Gi
+  controlToken:
+    existingSecret: domainry-model-control-token
+    secretKey: token
+  consoleToken:
+    existingSecret: domainry-model-console-token
+    secretKey: token
+
+usage:
+  image: domainry/usage:0.1.0
+  storage: 10Gi
+  nodePort: 31941
+  nodeToken:
+    existingSecret: domainry-usage-node-token
+    secretKey: token
+  consoleToken:
+    existingSecret: domainry-usage-console-token
+    secretKey: token
+  grantKey:
+    existingSecret: domainry-usage-grant-key
+    secretKey: key
+
+secret:
+  image: domainry/secret:0.1.0
+  storage: 10Gi
+  nodeToken:
+    existingSecret: domainry-secret-node-token
+    secretKey: token
+  consoleToken:
+    existingSecret: domainry-secret-console-token
+    secretKey: token
+  masterKey:
+    existingSecret: domainry-secret-master-key
+    secretKey: key
+
+relay:
+  image: domainry/code-relay:0.1.0
+  replicas: 1
+  publicUrl: https://relay.example.com
+  existingSecret: domainry-code-relay
+  secretKey: shared-secret
+
+guard:
+  image: domainry/guard:0.1.0
+  replicas: 1
+  storage: 10Gi
+  nodePort: 31930
+  serviceToken:
+    existingSecret: domainry-guard-service-token
+    secretKey: service-token
+  consoleToken:
+    existingSecret: domainry-guard-console-token
+    secretKey: service-token
+  evaluationGate:
+    enabled: false
+    token:
+      existingSecret: ""
+      secretKey: service-token
+  classifier:
+    releaseId: prompt-injection-classifier-2026-12-06
+    endpoint: https://classifier.example.com/models/prompt-injection
+    timeoutMillis: 1200
+    token:
+      existingSecret: domainry-guard-prompt-injection-model-token
+      secretKey: token
+
+node:
+  image: domainry/code-node:0.1.0
+  runtimeImage: domainry/code-runtime:0.1.0
+  storage: 10Gi
+  dockerSocket: /var/run/docker.sock
+  siteId: enterprise-default
+  networkZone: private
+  airGapped: false
+  runtimeGuard:
+    serviceToken:
+      existingSecret: domainry-guard-service-token
+      secretKey: service-token
+  workspaceVolume:
+    driver: ""
+    quotaOption: ""
+    options: []
+
+networkPolicy:
+  enabled: false
+  runtimeHostCidrs: []
+  additionalControlIngress: []
+  additionalConsoleIngress: []
+  additionalGuardIngress: []
+  additionalRelayIngress: []

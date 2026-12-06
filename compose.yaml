@@ -1,0 +1,262 @@
+services:
+  guard:
+    image: ${DOMAINRY_GUARD_IMAGE}
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:31930:31930"
+    environment:
+      DOMAINRY_GUARD_CALLERS_FILE: /run/config/domainry-guard-callers.json
+      DOMAINRY_GUARD_RISK_BACKENDS_FILE: /run/config/domainry-guard-risk-backends.json
+    volumes:
+      - guard-data:/var/lib/domainry-guard
+      - ./guard-callers.runtime.json:/run/config/domainry-guard-callers.json:ro
+      - ./guard-risk-backends.runtime.json:/run/config/domainry-guard-risk-backends.json:ro
+      - ${DOMAINRY_GUARD_SERVICE_TOKEN_FILE:?set DOMAINRY_GUARD_SERVICE_TOKEN_FILE}:/run/secrets/domainry-guard-service-token:ro
+      - ${DOMAINRY_GUARD_CONSOLE_TOKEN_FILE:?set DOMAINRY_GUARD_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-guard-console-token:ro
+      - ${DOMAINRY_GUARD_PROMPT_INJECTION_TOKEN_FILE:?set DOMAINRY_GUARD_PROMPT_INJECTION_TOKEN_FILE}:/run/secrets/domainry-guard-prompt-injection-model-token:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31930/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  relay:
+    image: ${DOMAINRY_RELAY_IMAGE}
+    command:
+      - "--listen"
+      - "0.0.0.0:31910"
+    restart: unless-stopped
+    environment:
+      DOMAINRY_RELAY_SHARED_SECRET: ${DOMAINRY_RELAY_SHARED_SECRET:?set DOMAINRY_RELAY_SHARED_SECRET}
+    ports:
+      - "0.0.0.0:31910:31910"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31910/health"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  model:
+    image: ${DOMAINRY_MODEL_IMAGE}
+    restart: unless-stopped
+    environment:
+      DOMAINRY_MODEL_DATA_DIRECTORY: /var/lib/domainry-model
+      DOMAINRY_MODEL_CALLERS_FILE: /run/config/domainry-model-callers.json
+    volumes:
+      - model-data:/var/lib/domainry-model
+      - ./model-callers.runtime.json:/run/config/domainry-model-callers.json:ro
+      - ${DOMAINRY_MODEL_CONTROL_TOKEN_FILE:?set DOMAINRY_MODEL_CONTROL_TOKEN_FILE}:/run/secrets/domainry-model-control-token:ro
+      - ${DOMAINRY_MODEL_CONSOLE_TOKEN_FILE:?set DOMAINRY_MODEL_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-model-console-token:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31940/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  usage:
+    image: ${DOMAINRY_USAGE_IMAGE}
+    restart: unless-stopped
+    environment:
+      DOMAINRY_USAGE_DATA_DIRECTORY: /var/lib/domainry-usage
+      DOMAINRY_USAGE_CALLERS_FILE: /run/config/domainry-usage-callers.json
+      DOMAINRY_USAGE_GRANT_KEY_FILE: /run/secrets/domainry-usage-grant-key
+    ports:
+      - "0.0.0.0:31941:31941"
+    volumes:
+      - usage-data:/var/lib/domainry-usage
+      - ./usage-callers.runtime.json:/run/config/domainry-usage-callers.json:ro
+      - ${DOMAINRY_USAGE_NODE_TOKEN_FILE:?set DOMAINRY_USAGE_NODE_TOKEN_FILE}:/run/secrets/domainry-usage-node-token:ro
+      - ${DOMAINRY_USAGE_CONSOLE_TOKEN_FILE:?set DOMAINRY_USAGE_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-usage-console-token:ro
+      - ${DOMAINRY_USAGE_GRANT_KEY_FILE:?set DOMAINRY_USAGE_GRANT_KEY_FILE}:/run/secrets/domainry-usage-grant-key:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31941/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  secret:
+    image: ${DOMAINRY_SECRET_IMAGE}
+    restart: unless-stopped
+    environment:
+      DOMAINRY_SECRET_DATA_DIRECTORY: /var/lib/domainry-secret
+      DOMAINRY_SECRET_CALLERS_FILE: /run/config/domainry-secret-callers.json
+      DOMAINRY_SECRET_MASTER_KEY_FILE: /run/secrets/domainry-secret-master-key
+    volumes:
+      - secret-data:/var/lib/domainry-secret
+      - ./secret-callers.runtime.json:/run/config/domainry-secret-callers.json:ro
+      - ${DOMAINRY_SECRET_NODE_TOKEN_FILE:?set DOMAINRY_SECRET_NODE_TOKEN_FILE}:/run/secrets/domainry-secret-node-token:ro
+      - ${DOMAINRY_SECRET_CONSOLE_TOKEN_FILE:?set DOMAINRY_SECRET_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-secret-console-token:ro
+      - ${DOMAINRY_SECRET_MASTER_KEY_FILE:?set DOMAINRY_SECRET_MASTER_KEY_FILE}:/run/secrets/domainry-secret-master-key:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31942/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  control:
+    image: ${DOMAINRY_CONTROL_IMAGE}
+    command:
+      - "--listen"
+      - "0.0.0.0:31900"
+      - "--data-dir"
+      - "/var/lib/domainry-control"
+      - "--runtime-image"
+      - "${DOMAINRY_RUNTIME_IMAGE}"
+      - "--model-endpoint"
+      - "http://model:31940"
+      - "--model-token-file"
+      - "/run/secrets/domainry-model-control-token"
+      - "--console-context-key-file"
+      - "/run/secrets/domainry-code-context-key"
+      - "--runtime-conversation-signing-key-file"
+      - "/run/secrets/domainry-runtime-conversation-signing-key"
+      - "--node-enrollment-key-file"
+      - "/run/secrets/domainry-node-enrollment-key"
+      - "--relay-public-url"
+      - "${DOMAINRY_RELAY_PUBLIC_URL:-http://127.0.0.1:31910}"
+      - "--relay-node-url"
+      - "http://relay:31910"
+    restart: unless-stopped
+    environment:
+      DOMAINRY_RELAY_SHARED_SECRET: ${DOMAINRY_RELAY_SHARED_SECRET:?set DOMAINRY_RELAY_SHARED_SECRET}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - control-data:/var/lib/domainry-control
+      - ${DOMAINRY_MODEL_CONTROL_TOKEN_FILE:?set DOMAINRY_MODEL_CONTROL_TOKEN_FILE}:/run/secrets/domainry-model-control-token:ro
+      - ${DOMAINRY_CODE_CONTEXT_KEY_FILE:?set DOMAINRY_CODE_CONTEXT_KEY_FILE}:/run/secrets/domainry-code-context-key:ro
+      - ${DOMAINRY_RUNTIME_CONVERSATION_SIGNING_KEY_FILE:?set DOMAINRY_RUNTIME_CONVERSATION_SIGNING_KEY_FILE}:/run/secrets/domainry-runtime-conversation-signing-key:ro
+      - ${DOMAINRY_NODE_ENROLLMENT_KEY_FILE:?set DOMAINRY_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/domainry-node-enrollment-key:ro
+    depends_on:
+      relay:
+        condition: service_healthy
+      model:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31900/health"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  console:
+    image: ${DOMAINRY_CONSOLE_IMAGE}
+    restart: unless-stopped
+    environment:
+      APP_ENV: development
+      PORT: 31800
+      HTTP_BIND_HOST: 0.0.0.0
+      APP_DB_PATH: /app/data/console.db
+      DOMAINRY_CODE_CONTROL_ENDPOINT: http://control:31900
+      DOMAINRY_CODE_CONTEXT_KEY_FILE: /run/secrets/domainry-code-context-key
+      DOMAINRY_GUARD_ENDPOINT: http://guard:31930
+      DOMAINRY_GUARD_TOKEN_FILE: /run/secrets/domainry-guard-console-token
+      DOMAINRY_MODEL_ENDPOINT: http://model:31940
+      DOMAINRY_MODEL_TOKEN_FILE: /run/secrets/domainry-model-console-token
+      DOMAINRY_USAGE_ENDPOINT: http://usage:31941
+      DOMAINRY_USAGE_TOKEN_FILE: /run/secrets/domainry-usage-console-token
+      DOMAINRY_SECRET_ENDPOINT: http://secret:31942
+      DOMAINRY_SECRET_TOKEN_FILE: /run/secrets/domainry-secret-console-token
+      DOMAINRY_MONITORING_ENDPOINT: ${DOMAINRY_MONITORING_ENDPOINT:-http://host.docker.internal:8090}
+      DOMAINRY_CODE_SESSION_PUBLIC_URL: ${DOMAINRY_CODE_SESSION_PUBLIC_URL:-http://localhost:31800/}
+      IDENTITY_BROWSER_RETURN_URLS: ${DOMAINRY_CONSOLE_BROWSER_RETURN_URLS:-http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback}
+      IDENTITY_GLOBAL_APPLICATION_SERVICE_CREDENTIALS: "domainry-runtime#code-events=${DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL:?set DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL}"
+      IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES: "domainry-runtime=audience:domainry-console|grant:console.code_events.publish"
+    ports:
+      - "0.0.0.0:31800:31800"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - console-data:/app/data
+      - ${DOMAINRY_CODE_CONTEXT_KEY_FILE:?set DOMAINRY_CODE_CONTEXT_KEY_FILE}:/run/secrets/domainry-code-context-key:ro
+      - ${DOMAINRY_GUARD_CONSOLE_TOKEN_FILE:?set DOMAINRY_GUARD_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-guard-console-token:ro
+      - ${DOMAINRY_MODEL_CONSOLE_TOKEN_FILE:?set DOMAINRY_MODEL_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-model-console-token:ro
+      - ${DOMAINRY_USAGE_CONSOLE_TOKEN_FILE:?set DOMAINRY_USAGE_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-usage-console-token:ro
+      - ${DOMAINRY_SECRET_CONSOLE_TOKEN_FILE:?set DOMAINRY_SECRET_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-secret-console-token:ro
+    depends_on:
+      control:
+        condition: service_healthy
+      guard:
+        condition: service_healthy
+      model:
+        condition: service_healthy
+      usage:
+        condition: service_healthy
+      secret:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31800/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  node:
+    image: ${DOMAINRY_NODE_IMAGE}
+    command:
+      - "--data-dir"
+      - "/var/lib/domainry-node"
+      - "--control-url"
+      - "http://control:31900"
+      - "--control-enrollment-key-file"
+      - "/run/secrets/domainry-node-enrollment-key"
+      - "--placement"
+      - "enterprise"
+      - "--enterprise-site-id"
+      - "docker-local"
+      - "--enterprise-network-zone"
+      - "private"
+      - "--runtime-bind-address"
+      - "0.0.0.0"
+      - "--runtime-advertise-host"
+      - "127.0.0.1"
+      - "--runtime-control-advertise-host"
+      - "host.docker.internal"
+      - "--runtime-guard-file"
+      - "/run/config/domainry-runtime-guard.json"
+      - "--runtime-notification-file"
+      - "/run/config/domainry-runtime-notification.json"
+      - "--secret-endpoint"
+      - "http://secret:31942"
+      - "--secret-token-file"
+      - "/run/secrets/domainry-secret-node-token"
+      - "--usage-endpoint"
+      - "http://host.docker.internal:31941"
+      - "--usage-token-file"
+      - "/run/secrets/domainry-usage-node-token"
+    restart: unless-stopped
+    environment:
+      DOMAINRY_WORKSPACE_VOLUME_DRIVER: ${DOMAINRY_WORKSPACE_VOLUME_DRIVER:-}
+      DOMAINRY_WORKSPACE_VOLUME_QUOTA_OPTION: ${DOMAINRY_WORKSPACE_VOLUME_QUOTA_OPTION:-}
+      DOMAINRY_WORKSPACE_VOLUME_OPTIONS: ${DOMAINRY_WORKSPACE_VOLUME_OPTIONS:-[]}
+    depends_on:
+      console:
+        condition: service_healthy
+      control:
+        condition: service_healthy
+      guard:
+        condition: service_healthy
+      usage:
+        condition: service_healthy
+      secret:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - node-data:/var/lib/domainry-node
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DOMAINRY_RUNTIME_GUARD_FILE:?set DOMAINRY_RUNTIME_GUARD_FILE}:/run/config/domainry-runtime-guard.json:ro
+      - ${DOMAINRY_RUNTIME_NOTIFICATION_FILE:?set DOMAINRY_RUNTIME_NOTIFICATION_FILE}:/run/config/domainry-runtime-notification.json:ro
+      - ${DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL_FILE:?set DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL_FILE}:/run/secrets/domainry-runtime-code-event-credential:ro
+      - ${DOMAINRY_GUARD_SERVICE_TOKEN_FILE:?set DOMAINRY_GUARD_SERVICE_TOKEN_FILE}:/run/secrets/domainry-guard-service-token:ro
+      - ${DOMAINRY_RUNTIME_CONVERSATION_PUBLIC_KEY_FILE:?set DOMAINRY_RUNTIME_CONVERSATION_PUBLIC_KEY_FILE}:/run/secrets/domainry-runtime-conversation-public-key:ro
+      - ${DOMAINRY_SECRET_NODE_TOKEN_FILE:?set DOMAINRY_SECRET_NODE_TOKEN_FILE}:/run/secrets/domainry-secret-node-token:ro
+      - ${DOMAINRY_USAGE_NODE_TOKEN_FILE:?set DOMAINRY_USAGE_NODE_TOKEN_FILE}:/run/secrets/domainry-usage-node-token:ro
+      - ${DOMAINRY_NODE_ENROLLMENT_KEY_FILE:?set DOMAINRY_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/domainry-node-enrollment-key:ro
+
+volumes:
+  guard-data:
+  control-data:
+  node-data:
+  model-data:
+  console-data:
+  usage-data:
+  secret-data:

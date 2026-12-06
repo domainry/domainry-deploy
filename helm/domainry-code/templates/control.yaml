@@ -1,0 +1,129 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: domainry-code-control
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.control.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-code-control
+spec:
+  replicas: {{ .Values.control.replicas }}
+  selector:
+    matchLabels:
+      app: domainry-code-control
+  template:
+    metadata:
+      labels:
+        app: domainry-code-control
+    spec:
+      securityContext:
+        runAsUser: 10002
+        runAsGroup: 10002
+        fsGroup: 10002
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: control
+          image: {{ .Values.control.image | quote }}
+          args:
+            - "--listen"
+            - "0.0.0.0:31900"
+            - "--data-dir"
+            - "/var/lib/domainry-control"
+            - "--runtime-image"
+            - {{ .Values.node.runtimeImage | quote }}
+            - "--model-endpoint"
+            - "http://domainry-model:31940"
+            - "--model-token-file"
+            - "/run/secrets/domainry-model-control-token"
+            - "--console-context-key-file"
+            - "/run/secrets/domainry-code-context-key"
+            - "--runtime-conversation-signing-key-file"
+            - "/run/secrets/domainry-runtime-conversation-signing-key"
+            - "--node-enrollment-key-file"
+            - "/run/secrets/domainry-node-enrollment-key"
+            - "--relay-public-url"
+            - {{ .Values.relay.publicUrl | quote }}
+            - "--relay-node-url"
+            - "http://domainry-code-relay:31910"
+          env:
+            - name: DOMAINRY_RELAY_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.relay.existingSecret | quote }}
+                  key: {{ .Values.relay.secretKey | quote }}
+          ports:
+            - name: http
+              containerPort: 31900
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/domainry-control
+            - name: model-control-token
+              mountPath: /run/secrets/domainry-model-control-token
+              subPath: token
+              readOnly: true
+            - name: console-context-key
+              mountPath: /run/secrets/domainry-code-context-key
+              subPath: key
+              readOnly: true
+            - name: runtime-conversation-key
+              mountPath: /run/secrets/domainry-runtime-conversation-signing-key
+              subPath: signing-key
+              readOnly: true
+            - name: node-enrollment-key
+              mountPath: /run/secrets/domainry-node-enrollment-key
+              subPath: key
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: domainry-code-control
+        - name: model-control-token
+          secret:
+            secretName: {{ required "model.controlToken.existingSecret is required" .Values.model.controlToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.model.controlToken.secretKey | quote }}
+                path: token
+        - name: console-context-key
+          secret:
+            secretName: {{ required "console.contextKey.existingSecret is required" .Values.console.contextKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.contextKey.secretKey | quote }}
+                path: key
+        - name: runtime-conversation-key
+          secret:
+            secretName: {{ required "control.runtimeConversationKey.existingSecret is required" .Values.control.runtimeConversationKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.control.runtimeConversationKey.signingKey | quote }}
+                path: signing-key
+        - name: node-enrollment-key
+          secret:
+            secretName: {{ required "control.nodeEnrollmentKey.existingSecret is required" .Values.control.nodeEnrollmentKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.control.nodeEnrollmentKey.secretKey | quote }}
+                path: key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-code-control
+spec:
+  selector:
+    app: domainry-code-control
+  ports:
+    - name: http
+      port: 31900
+      targetPort: http

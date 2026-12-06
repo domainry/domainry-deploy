@@ -1,0 +1,21 @@
+{
+  "version": "0.1.0",
+  "protocolVersion": "2.7.0",
+  "images": {
+    "control": "domainry/code-control:0.1.0",
+    "guard": "domainry/guard:0.1.0",
+    "model": "domainry/model:0.1.0",
+    "node": "domainry/code-node:0.1.0",
+    "console": "domainry/console:0.1.0",
+    "relay": "domainry/code-relay:0.1.0",
+    "runtime": "domainry/code-runtime:0.1.0",
+    "secret": "domainry/secret:0.1.0",
+    "usage": "domainry/usage:0.1.0"
+  },
+  "runtime": {
+    "workspacePath": "/workspace",
+    "servicePort": 3000,
+    "uid": 10001,
+    "gid": 10001
+  }
+}

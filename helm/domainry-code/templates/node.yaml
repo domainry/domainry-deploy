@@ -1,0 +1,177 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: domainry-code-node
+spec:
+  selector:
+    matchLabels:
+      app: domainry-code-node
+  template:
+    metadata:
+      labels:
+        app: domainry-code-node
+    spec:
+      containers:
+        - name: node
+          image: {{ .Values.node.image | quote }}
+          args:
+            - "--data-dir"
+            - "/var/lib/domainry-node"
+            - "--control-url"
+            - "http://domainry-code-control:31900"
+            - "--control-enrollment-key-file"
+            - "/run/secrets/domainry-node-enrollment-key"
+            - "--placement"
+            - "enterprise"
+            - "--enterprise-site-id"
+            - {{ .Values.node.siteId | quote }}
+            - "--enterprise-network-zone"
+            - {{ .Values.node.networkZone | quote }}
+            - "--runtime-bind-address"
+            - "0.0.0.0"
+            - "--runtime-advertise-host"
+            - "$(DOMAINRY_NODE_HOST_IP)"
+            - "--runtime-control-advertise-host"
+            - "$(DOMAINRY_NODE_HOST_IP)"
+            - "--runtime-guard-file"
+            - "/run/config/domainry-runtime-guard.json"
+            - "--runtime-notification-file"
+            - "/run/config/domainry-runtime-notification.json"
+            - "--secret-endpoint"
+            - "http://domainry-secret:31942"
+            - "--secret-token-file"
+            - "/run/secrets/domainry-secret-node-token"
+            - "--usage-endpoint"
+            - "http://$(DOMAINRY_NODE_HOST_IP):31941"
+            - "--usage-token-file"
+            - "/run/secrets/domainry-usage-node-token"
+            {{- if .Values.node.workspaceVolume.driver }}
+            - "--workspace-volume-driver"
+            - {{ .Values.node.workspaceVolume.driver | quote }}
+            - "--workspace-volume-quota-option"
+            - {{ .Values.node.workspaceVolume.quotaOption | quote }}
+            {{- range .Values.node.workspaceVolume.options }}
+            - "--workspace-volume-option"
+            - {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{ if .Values.node.airGapped }}
+            - "--enterprise-air-gapped"
+            {{ end }}
+          env:
+            - name: DOMAINRY_NODE_HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/domainry-node
+            - name: docker
+              mountPath: /var/run/docker.sock
+            - name: node-enrollment-key
+              mountPath: /run/secrets/domainry-node-enrollment-key
+              subPath: key
+              readOnly: true
+            - name: secret-node-token
+              mountPath: /run/secrets/domainry-secret-node-token
+              subPath: token
+              readOnly: true
+            - name: usage-node-token
+              mountPath: /run/secrets/domainry-usage-node-token
+              subPath: token
+              readOnly: true
+            - name: runtime-guard-config
+              mountPath: /run/config/domainry-runtime-guard.json
+              subPath: runtime-guard.json
+              readOnly: true
+            - name: guard-service-token
+              mountPath: /run/secrets/domainry-guard-service-token
+              subPath: service-token
+              readOnly: true
+            - name: conversation-context-key
+              mountPath: /run/secrets/domainry-runtime-conversation-public-key
+              subPath: public-key
+              readOnly: true
+            - name: runtime-notification-config
+              mountPath: /run/config/domainry-runtime-notification.json
+              subPath: runtime-notification.json
+              readOnly: true
+            - name: code-event-credential
+              mountPath: /run/secrets/domainry-runtime-code-event-credential
+              subPath: service-credential
+              readOnly: true
+      volumes:
+        - name: state
+          hostPath:
+            path: /var/lib/domainry-code-node
+            type: DirectoryOrCreate
+        - name: docker
+          hostPath:
+            path: {{ .Values.node.dockerSocket | quote }}
+            type: Socket
+        - name: node-enrollment-key
+          secret:
+            secretName: {{ required "control.nodeEnrollmentKey.existingSecret is required" .Values.control.nodeEnrollmentKey.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.control.nodeEnrollmentKey.secretKey | quote }}
+                path: key
+        - name: secret-node-token
+          secret:
+            secretName: {{ required "secret.nodeToken.existingSecret is required" .Values.secret.nodeToken.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.secret.nodeToken.secretKey | quote }}
+                path: token
+        - name: usage-node-token
+          secret:
+            secretName: {{ required "usage.nodeToken.existingSecret is required" .Values.usage.nodeToken.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.usage.nodeToken.secretKey | quote }}
+                path: token
+        - name: runtime-guard-config
+          configMap:
+            name: domainry-code-runtime-guard
+            defaultMode: 0400
+        - name: guard-service-token
+          secret:
+            secretName: {{ required "node.runtimeGuard.serviceToken.existingSecret is required" .Values.node.runtimeGuard.serviceToken.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.node.runtimeGuard.serviceToken.secretKey | quote }}
+                path: service-token
+        - name: conversation-context-key
+          secret:
+            secretName: {{ required "control.runtimeConversationKey.existingSecret is required" .Values.control.runtimeConversationKey.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.control.runtimeConversationKey.publicKey | quote }}
+                path: public-key
+        - name: runtime-notification-config
+          configMap:
+            name: domainry-code-runtime-notification
+            defaultMode: 0400
+        - name: code-event-credential
+          secret:
+            secretName: {{ required "console.codeEventCredential.existingSecret is required" .Values.console.codeEventCredential.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.console.codeEventCredential.serviceCredentialSecretKey | quote }}
+                path: service-credential
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: domainry-code-runtime-notification
+data:
+  runtime-notification.json: |
+    {
+      "identityEndpoint": "http://host.docker.internal:{{ .Values.console.nodePort }}",
+      "eventEndpoint": "http://host.docker.internal:{{ .Values.console.nodePort }}/console-code-events/v1/events",
+      "applicationKey": "domainry-runtime",
+      "audience": "domainry-console",
+      "serviceCredentialFile": "/run/secrets/domainry-runtime-code-event-credential"
+    }

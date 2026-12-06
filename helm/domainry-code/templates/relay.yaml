@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-code-relay
+spec:
+  replicas: {{ .Values.relay.replicas }}
+  selector:
+    matchLabels:
+      app: domainry-code-relay
+  template:
+    metadata:
+      labels:
+        app: domainry-code-relay
+    spec:
+      containers:
+        - name: relay
+          image: {{ .Values.relay.image | quote }}
+          args:
+            - "--listen"
+            - "0.0.0.0:31910"
+          env:
+            - name: DOMAINRY_RELAY_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.relay.existingSecret | quote }}
+                  key: {{ .Values.relay.secretKey | quote }}
+          ports:
+            - name: http
+              containerPort: 31910
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-code-relay
+spec:
+  selector:
+    app: domainry-code-relay
+  ports:
+    - name: http
+      port: 31910
+      targetPort: http

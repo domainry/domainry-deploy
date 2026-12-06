@@ -1,0 +1,312 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: domainry-source-callers
+data:
+  model.json: |
+    {"version":1,"callers":[{"caller_id":"domainry-code-control","token_file":"/run/secrets/domainry-model-control-token","operations":["resolve"]},{"caller_id":"domainry-console","token_file":"/run/secrets/domainry-model-console-token","operations":["read","write"]}]}
+  usage.json: |
+    {"version":1,"callers":[{"caller_id":"domainry-code-node","token_file":"/run/secrets/domainry-usage-node-token","operations":["grant"]},{"caller_id":"domainry-console","token_file":"/run/secrets/domainry-usage-console-token","operations":["read","write"]}]}
+  secret.json: |
+    {"version":1,"callers":[{"caller_id":"domainry-code-node","token_file":"/run/secrets/domainry-secret-node-token","operations":["lease","redeem"]},{"caller_id":"domainry-console","token_file":"/run/secrets/domainry-secret-console-token","operations":["metadata","write"]}]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: domainry-model
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.model.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-model
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: domainry-model
+  template:
+    metadata:
+      labels:
+        app: domainry-model
+    spec:
+      securityContext:
+        fsGroup: 20000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: model
+          image: {{ .Values.model.image | quote }}
+          env:
+            - name: DOMAINRY_MODEL_DATA_DIRECTORY
+              value: /var/lib/domainry-model
+            - name: DOMAINRY_MODEL_CALLERS_FILE
+              value: /run/config/model.json
+          ports:
+            - name: http
+              containerPort: 31940
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/domainry-model
+            - name: callers
+              mountPath: /run/config/model.json
+              subPath: model.json
+              readOnly: true
+            - name: control-token
+              mountPath: /run/secrets/domainry-model-control-token
+              subPath: token
+              readOnly: true
+            - name: console-token
+              mountPath: /run/secrets/domainry-model-console-token
+              subPath: token
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: domainry-model
+        - name: callers
+          configMap:
+            name: domainry-source-callers
+        - name: control-token
+          secret:
+            secretName: {{ required "model.controlToken.existingSecret is required" .Values.model.controlToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.model.controlToken.secretKey | quote }}
+                path: token
+        - name: console-token
+          secret:
+            secretName: {{ required "model.consoleToken.existingSecret is required" .Values.model.consoleToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.model.consoleToken.secretKey | quote }}
+                path: token
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-model
+spec:
+  selector:
+    app: domainry-model
+  ports:
+    - name: http
+      port: 31940
+      targetPort: http
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: domainry-usage
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.usage.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-usage
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: domainry-usage
+  template:
+    metadata:
+      labels:
+        app: domainry-usage
+    spec:
+      securityContext:
+        fsGroup: 20000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: usage
+          image: {{ .Values.usage.image | quote }}
+          env:
+            - name: DOMAINRY_USAGE_DATA_DIRECTORY
+              value: /var/lib/domainry-usage
+            - name: DOMAINRY_USAGE_CALLERS_FILE
+              value: /run/config/usage.json
+            - name: DOMAINRY_USAGE_GRANT_KEY_FILE
+              value: /run/secrets/domainry-usage-grant-key
+          ports:
+            - name: http
+              containerPort: 31941
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/domainry-usage
+            - name: callers
+              mountPath: /run/config/usage.json
+              subPath: usage.json
+              readOnly: true
+            - name: node-token
+              mountPath: /run/secrets/domainry-usage-node-token
+              subPath: token
+              readOnly: true
+            - name: console-token
+              mountPath: /run/secrets/domainry-usage-console-token
+              subPath: token
+              readOnly: true
+            - name: grant-key
+              mountPath: /run/secrets/domainry-usage-grant-key
+              subPath: key
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: domainry-usage
+        - name: callers
+          configMap:
+            name: domainry-source-callers
+        - name: node-token
+          secret:
+            secretName: {{ required "usage.nodeToken.existingSecret is required" .Values.usage.nodeToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.usage.nodeToken.secretKey | quote }}
+                path: token
+        - name: console-token
+          secret:
+            secretName: {{ required "usage.consoleToken.existingSecret is required" .Values.usage.consoleToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.usage.consoleToken.secretKey | quote }}
+                path: token
+        - name: grant-key
+          secret:
+            secretName: {{ required "usage.grantKey.existingSecret is required" .Values.usage.grantKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.usage.grantKey.secretKey | quote }}
+                path: key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-usage
+spec:
+  type: NodePort
+  selector:
+    app: domainry-usage
+  ports:
+    - name: http
+      port: 31941
+      targetPort: http
+      nodePort: {{ .Values.usage.nodePort }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: domainry-secret
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.secret.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-secret
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: domainry-secret
+  template:
+    metadata:
+      labels:
+        app: domainry-secret
+    spec:
+      securityContext:
+        fsGroup: 20000
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: secret
+          image: {{ .Values.secret.image | quote }}
+          env:
+            - name: DOMAINRY_SECRET_DATA_DIRECTORY
+              value: /var/lib/domainry-secret
+            - name: DOMAINRY_SECRET_CALLERS_FILE
+              value: /run/config/secret.json
+            - name: DOMAINRY_SECRET_MASTER_KEY_FILE
+              value: /run/secrets/domainry-secret-master-key
+          ports:
+            - name: http
+              containerPort: 31942
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/domainry-secret
+            - name: callers
+              mountPath: /run/config/secret.json
+              subPath: secret.json
+              readOnly: true
+            - name: node-token
+              mountPath: /run/secrets/domainry-secret-node-token
+              subPath: token
+              readOnly: true
+            - name: console-token
+              mountPath: /run/secrets/domainry-secret-console-token
+              subPath: token
+              readOnly: true
+            - name: master-key
+              mountPath: /run/secrets/domainry-secret-master-key
+              subPath: key
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: domainry-secret
+        - name: callers
+          configMap:
+            name: domainry-source-callers
+        - name: node-token
+          secret:
+            secretName: {{ required "secret.nodeToken.existingSecret is required" .Values.secret.nodeToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.secret.nodeToken.secretKey | quote }}
+                path: token
+        - name: console-token
+          secret:
+            secretName: {{ required "secret.consoleToken.existingSecret is required" .Values.secret.consoleToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.secret.consoleToken.secretKey | quote }}
+                path: token
+        - name: master-key
+          secret:
+            secretName: {{ required "secret.masterKey.existingSecret is required" .Values.secret.masterKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.secret.masterKey.secretKey | quote }}
+                path: key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-secret
+spec:
+  selector:
+    app: domainry-secret
+  ports:
+    - name: http
+      port: 31942
+      targetPort: http

@@ -1,0 +1,157 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: domainry-console
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.console.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-console
+spec:
+  replicas: {{ .Values.console.replicas }}
+  selector:
+    matchLabels:
+      app: domainry-console
+  template:
+    metadata:
+      labels:
+        app: domainry-console
+    spec:
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: console
+          image: {{ .Values.console.image | quote }}
+          env:
+            - name: APP_ENV
+              value: development
+            - name: PORT
+              value: "31800"
+            - name: HTTP_BIND_HOST
+              value: 0.0.0.0
+            - name: APP_DB_PATH
+              value: /app/data/console.db
+            - name: DOMAINRY_CODE_CONTROL_ENDPOINT
+              value: http://domainry-code-control:31900
+            - name: DOMAINRY_CODE_CONTEXT_KEY_FILE
+              value: /run/secrets/domainry-code-context-key
+            - name: DOMAINRY_GUARD_ENDPOINT
+              value: http://domainry-code-guard:31930
+            - name: DOMAINRY_GUARD_TOKEN_FILE
+              value: /run/secrets/domainry-guard-console-token
+            - name: DOMAINRY_MODEL_ENDPOINT
+              value: http://domainry-model:31940
+            - name: DOMAINRY_MODEL_TOKEN_FILE
+              value: /run/secrets/domainry-model-console-token
+            - name: DOMAINRY_USAGE_ENDPOINT
+              value: http://domainry-usage:31941
+            - name: DOMAINRY_USAGE_TOKEN_FILE
+              value: /run/secrets/domainry-usage-console-token
+            - name: DOMAINRY_SECRET_ENDPOINT
+              value: http://domainry-secret:31942
+            - name: DOMAINRY_SECRET_TOKEN_FILE
+              value: /run/secrets/domainry-secret-console-token
+            - name: DOMAINRY_MONITORING_ENDPOINT
+              value: {{ .Values.console.monitoringEndpoint | quote }}
+            - name: DOMAINRY_CODE_SESSION_PUBLIC_URL
+              value: {{ .Values.console.codeSessionPublicURL | quote }}
+            - name: IDENTITY_BROWSER_RETURN_URLS
+              value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
+            - name: IDENTITY_GLOBAL_APPLICATION_SERVICE_CREDENTIALS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "console.codeEventCredential.existingSecret is required" .Values.console.codeEventCredential.existingSecret | quote }}
+                  key: {{ .Values.console.codeEventCredential.identityCredentialsSecretKey | quote }}
+            - name: IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES
+              value: "domainry-runtime=audience:domainry-console|grant:console.code_events.publish"
+          ports:
+            - name: http
+              containerPort: 31800
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: context-key
+              mountPath: /run/secrets/domainry-code-context-key
+              subPath: key
+              readOnly: true
+            - name: guard-token
+              mountPath: /run/secrets/domainry-guard-console-token
+              subPath: service-token
+              readOnly: true
+            - name: model-token
+              mountPath: /run/secrets/domainry-model-console-token
+              subPath: token
+              readOnly: true
+            - name: usage-token
+              mountPath: /run/secrets/domainry-usage-console-token
+              subPath: token
+              readOnly: true
+            - name: secret-token
+              mountPath: /run/secrets/domainry-secret-console-token
+              subPath: token
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: domainry-console
+        - name: context-key
+          secret:
+            secretName: {{ required "console.contextKey.existingSecret is required" .Values.console.contextKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.contextKey.secretKey | quote }}
+                path: key
+        - name: guard-token
+          secret:
+            secretName: {{ required "guard.consoleToken.existingSecret is required" .Values.guard.consoleToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.guard.consoleToken.secretKey | quote }}
+                path: service-token
+        - name: model-token
+          secret:
+            secretName: {{ required "console.modelToken.existingSecret is required" .Values.console.modelToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.modelToken.secretKey | quote }}
+                path: token
+        - name: usage-token
+          secret:
+            secretName: {{ required "console.usageToken.existingSecret is required" .Values.console.usageToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.usageToken.secretKey | quote }}
+                path: token
+        - name: secret-token
+          secret:
+            secretName: {{ required "console.secretToken.existingSecret is required" .Values.console.secretToken.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.console.secretToken.secretKey | quote }}
+                path: token
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-console
+spec:
+  type: NodePort
+  selector:
+    app: domainry-console
+  ports:
+    - name: http
+      port: 31800
+      targetPort: http
+      nodePort: {{ .Values.console.nodePort }}

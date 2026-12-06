@@ -1,0 +1,262 @@
+{{- if ne (int .Values.guard.replicas) 1 }}
+{{- fail "guard.replicas must be 1 because Guard uses one SQLite writer" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: domainry-code-guard-callers
+data:
+  guard-callers.json: |
+    {
+      "contract_version": "guard-service-callers-v1",
+      "callers": [
+        {
+          "caller_id": "domainry-code-runtime",
+          "token_file": "/run/guard-auth/service-token",
+          "operations": ["evaluate", "admission"],
+          "allowed_sources": ["desktop", "web", "mobile", "agent", "automation", "integration", "api"]
+        },
+        {
+          "caller_id": "domainry-console",
+          "token_file": "/run/guard-console-auth/service-token",
+          "operations": ["evidence", "review", "feedback", "policy", "detector"]
+        }{{- if .Values.guard.evaluationGate.enabled }},
+        {
+          "caller_id": "domainry-evaluation",
+          "token_file": "/run/guard-evaluation-auth/service-token",
+          "operations": ["evaluate"],
+          "allowed_sources": ["api"]
+        }{{- end }}
+      ]
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: domainry-code-runtime-guard
+data:
+  runtime-guard.json: |
+    {
+      "endpoint": {{ printf "http://host.docker.internal:%v" .Values.guard.nodePort | quote }},
+      "serviceTokenFile": "/run/secrets/domainry-guard-service-token",
+      "conversationContextPublicKeyFile": "/run/secrets/domainry-runtime-conversation-public-key"
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: domainry-code-guard-risk-backends
+data:
+  risk-backends.json: |
+    {
+      "contract_version": "guard-risk-backends-v1",
+      "classifier": {
+        "release_id": {{ required "guard.classifier.releaseId is required" .Values.guard.classifier.releaseId | quote }},
+        "endpoint": {{ required "guard.classifier.endpoint is required" .Values.guard.classifier.endpoint | quote }},
+        "token_file": "/run/guard-prompt-injection-auth/token",
+        "timeout_ms": {{ .Values.guard.classifier.timeoutMillis }},
+        "required": true
+      }
+    }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: domainry-code-guard-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.guard.storage | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: domainry-code-guard
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: domainry-code-guard
+  template:
+    metadata:
+      labels:
+        app: domainry-code-guard
+    spec:
+      securityContext:
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: prepare-service-token
+          image: {{ .Values.guard.image | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - "cp /source/service-token /target/service-token && chown 10001:10001 /target/service-token && chmod 0400 /target/service-token"
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: service-token
+              mountPath: /source
+              readOnly: true
+            - name: prepared-service-token
+              mountPath: /target
+        - name: prepare-console-token
+          image: {{ .Values.guard.image | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - "cp /source/service-token /target/service-token && chown 10001:10001 /target/service-token && chmod 0400 /target/service-token"
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: console-token
+              mountPath: /source
+              readOnly: true
+            - name: prepared-console-token
+              mountPath: /target
+        {{- if .Values.guard.evaluationGate.enabled }}
+        - name: prepare-evaluation-token
+          image: {{ .Values.guard.image | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - "cp /source/service-token /target/service-token && chown 10001:10001 /target/service-token && chmod 0400 /target/service-token"
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: evaluation-token
+              mountPath: /source
+              readOnly: true
+            - name: prepared-evaluation-token
+              mountPath: /target
+        {{- end }}
+        - name: prepare-prompt-injection-token
+          image: {{ .Values.guard.image | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - "cp /source/token /target/token && chown 10001:10001 /target/token && chmod 0400 /target/token"
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - name: prompt-injection-token
+              mountPath: /source
+              readOnly: true
+            - name: prepared-prompt-injection-token
+              mountPath: /target
+      containers:
+        - name: guard
+          image: {{ .Values.guard.image | quote }}
+          command: ["/usr/local/bin/domainry-guard"]
+          env:
+            - name: DOMAINRY_GUARD_LISTEN_HOST
+              value: "0.0.0.0"
+            - name: DOMAINRY_GUARD_DATA_DIR
+              value: "/var/lib/domainry-guard"
+            - name: DOMAINRY_GUARD_CALLERS_FILE
+              value: "/run/guard-config/guard-callers.json"
+            - name: DOMAINRY_GUARD_RISK_BACKENDS_FILE
+              value: "/run/guard-risk-config/risk-backends.json"
+          ports:
+            - name: http
+              containerPort: 31930
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/domainry-guard
+            - name: prepared-service-token
+              mountPath: /run/guard-auth
+              readOnly: true
+            - name: prepared-console-token
+              mountPath: /run/guard-console-auth
+              readOnly: true
+            {{- if .Values.guard.evaluationGate.enabled }}
+            - name: prepared-evaluation-token
+              mountPath: /run/guard-evaluation-auth
+              readOnly: true
+            {{- end }}
+            - name: caller-config
+              mountPath: /run/guard-config
+              readOnly: true
+            - name: risk-backend-config
+              mountPath: /run/guard-risk-config
+              readOnly: true
+            - name: prepared-prompt-injection-token
+              mountPath: /run/guard-prompt-injection-auth
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: domainry-code-guard-data
+        - name: service-token
+          secret:
+            secretName: {{ required "guard.serviceToken.existingSecret is required" .Values.guard.serviceToken.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.guard.serviceToken.secretKey | quote }}
+                path: service-token
+        - name: prepared-service-token
+          emptyDir: {}
+        - name: console-token
+          secret:
+            secretName: {{ required "guard.consoleToken.existingSecret is required" .Values.guard.consoleToken.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.guard.consoleToken.secretKey | quote }}
+                path: service-token
+        - name: prepared-console-token
+          emptyDir: {}
+        {{- if .Values.guard.evaluationGate.enabled }}
+        - name: evaluation-token
+          secret:
+            secretName: {{ required "guard.evaluationGate.token.existingSecret is required when the evaluation gate is enabled" .Values.guard.evaluationGate.token.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.guard.evaluationGate.token.secretKey | quote }}
+                path: service-token
+        - name: prepared-evaluation-token
+          emptyDir: {}
+        {{- end }}
+        - name: caller-config
+          configMap:
+            name: domainry-code-guard-callers
+        - name: risk-backend-config
+          configMap:
+            name: domainry-code-guard-risk-backends
+        - name: prompt-injection-token
+          secret:
+            secretName: {{ required "guard.classifier.token.existingSecret is required" .Values.guard.classifier.token.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ .Values.guard.classifier.token.secretKey | quote }}
+                path: token
+        - name: prepared-prompt-injection-token
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: domainry-code-guard
+spec:
+  type: NodePort
+  selector:
+    app: domainry-code-guard
+  ports:
+    - name: http
+      port: 31930
+      targetPort: http
+      nodePort: {{ .Values.guard.nodePort }}
