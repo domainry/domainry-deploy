@@ -273,5 +273,5 @@ DOMAINRY_REGISTRY=registry.example.com/domainry ./release-images.sh
 ./offline/import.sh domainry-code-0.1.0-offline.tar ./imported-release
 ```
 
-`release-manifest.json` 是开发版本描述，`VERSION` 是发布版本事实来源；当前协议版本为 `2.7.0`。开发阶段不伪造摘要，正式部署和升级只接受发布脚本产生的 digest 锁文件。仓库内 `versions.env` 只是开发占位，不满足不可变发布要求。
+`release-manifest.json` 是开发版本描述，`VERSION` 是发布版本事实来源；当前协议版本为 `2.8.0`。开发阶段不伪造摘要，正式部署和升级只接受发布脚本产生的 digest 锁文件。仓库内 `versions.env` 只是开发占位，不满足不可变发布要求。
 
