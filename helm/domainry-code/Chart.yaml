@@ -2,5 +2,5 @@ apiVersion: v2
 name: domainry-code
 description: Domainry coding Workspace control, relay, and node services
 type: application
-version: 0.1.2
-appVersion: "0.1.2"
+version: 0.1.3
+appVersion: "0.1.3"

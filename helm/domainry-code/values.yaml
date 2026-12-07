@@ -1,7 +1,7 @@
-version: 0.1.2
+version: 0.1.3
 
 control:
-  image: ghcr.io/domainry/code-control:0.1.2
+  image: ghcr.io/domainry/code-control:0.1.3
   replicas: 1
   storage: 10Gi
   runtimeConversationKey:
@@ -13,7 +13,7 @@ control:
     secretKey: key
 
 console:
-  image: ghcr.io/domainry/console:0.1.2
+  image: ghcr.io/domainry/console:0.1.3
   replicas: 1
   storage: 10Gi
   nodePort: 31800
@@ -70,7 +70,7 @@ console:
     serviceCredentialSecretKey: service-credential
 
 model:
-  image: ghcr.io/domainry/model:0.1.2
+  image: ghcr.io/domainry/model:0.1.3
   storage: 10Gi
   controlToken:
     existingSecret: domainry-model-control-token
@@ -80,7 +80,7 @@ model:
     secretKey: token
 
 usage:
-  image: ghcr.io/domainry/usage:0.1.2
+  image: ghcr.io/domainry/usage:0.1.3
   storage: 10Gi
   nodePort: 31941
   nodeToken:
@@ -94,7 +94,7 @@ usage:
     secretKey: key
 
 secret:
-  image: ghcr.io/domainry/secret:0.1.2
+  image: ghcr.io/domainry/secret:0.1.3
   storage: 10Gi
   nodeToken:
     existingSecret: domainry-secret-node-token
@@ -107,14 +107,14 @@ secret:
     secretKey: key
 
 relay:
-  image: ghcr.io/domainry/code-relay:0.1.2
+  image: ghcr.io/domainry/code-relay:0.1.3
   replicas: 1
   publicUrl: https://relay.example.com
   existingSecret: domainry-code-relay
   secretKey: shared-secret
 
 guard:
-  image: ghcr.io/domainry/guard:0.1.2
+  image: ghcr.io/domainry/guard:0.1.3
   replicas: 1
   storage: 10Gi
   nodePort: 31930
@@ -138,8 +138,8 @@ guard:
       secretKey: token
 
 node:
-  image: ghcr.io/domainry/code-node:0.1.2
-  runtimeImage: ghcr.io/domainry/code-runtime:0.1.2
+  image: ghcr.io/domainry/code-node:0.1.3
+  runtimeImage: ghcr.io/domainry/code-runtime:0.1.3
   storage: 10Gi
   dockerSocket: /var/run/docker.sock
   siteId: enterprise-default
