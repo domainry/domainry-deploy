@@ -120,12 +120,12 @@ jq -e '
 ' "$document" >/dev/null
 
 if grep -Eiq -- 'IDENTITY_SERVICE_ACCESS_TOKEN|domainry-(model|usage|secret)-(console|node|control)-token|caller_id[^[:cntrl:]]*(domainry-console|domainry-code-node|domainry-code-control)|PRAXIS_LLM_(GATEWAY|USAGE)_DATABASE_(DRIVER|DSN|SCHEMA|PATH)' \
-  "$repository/compose.yaml" "$repository/helm/domainry-code/templates/source-owners.yaml"; then
+  "$repository/compose.yaml" "$repository/helm/praxis-code/templates/source-owners.yaml"; then
   echo "retired static Source Owner credentials remain in deployment" >&2
   exit 1
 fi
 
-helm template praxis-code "$repository/helm/domainry-code" \
+helm template praxis-code "$repository/helm/praxis-code" \
   --set networkPolicy.enabled=true \
   --set edge.enabled=false \
   --set control.runtime.driver=remote_docker \
@@ -133,7 +133,7 @@ helm template praxis-code "$repository/helm/domainry-code" \
   --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
   --output-dir "$rendered" >/dev/null
 
-helm template praxis-code "$repository/helm/domainry-code" \
+helm template praxis-code "$repository/helm/praxis-code" \
   --set networkPolicy.enabled=true \
   --set 'edge.image=caddy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' \
   --set-json 'edge.networkPolicyIngressPeers=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress-nginx"}}}]' \
@@ -148,7 +148,7 @@ helm template praxis-code "$repository/helm/domainry-code" \
   --output-dir "$rendered_kubernetes" >/dev/null
 
 if ! grep -Fq 'lookup "v1" "ConfigMap" $runtimeNamespace "praxis-runtime-egress-policy"' \
-  "$repository/helm/domainry-code/templates/runtime-infrastructure.yaml"; then
+  "$repository/helm/praxis-code/templates/runtime-infrastructure.yaml"; then
   echo "Helm upgrades do not preserve the live Runtime egress policy" >&2
   exit 1
 fi

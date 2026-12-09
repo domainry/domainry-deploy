@@ -1,5 +1,0 @@
-{
-  "endpoint": "http://host.docker.internal:31930",
-  "serviceTokenFile": "/run/secrets/domainry-guard-service-token",
-  "conversationContextPublicKeyFile": "/run/secrets/domainry-runtime-conversation-public-key"
-}

@@ -86,7 +86,7 @@ data:
       {{- end }}
 
       handle {
-        reverse_proxy domainry-console:31800
+        reverse_proxy praxis-console:31800
       }
     }
 ---

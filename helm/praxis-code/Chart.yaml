@@ -1,0 +1,6 @@
+apiVersion: v2
+name: praxis-code
+description: Praxis Code enterprise control plane, runtime infrastructure, and source-owner services
+type: application
+version: 0.1.3
+appVersion: "0.1.3"

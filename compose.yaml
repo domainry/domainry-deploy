@@ -46,7 +46,7 @@ services:
       DATABASE_DRIVER: sqlite
       APP_DB_PATH: /var/lib/praxis-identity/identity.db
       AUTH_ISSUER: http://localhost:31810
-      AUTH_AUDIENCE: domainry-runtime
+      AUTH_AUDIENCE: praxis-runtime
       AUTH_DEFAULT_PASSWORD: Domainry!123
       AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED: "false"
       IDENTITY_TENANT_ID: tenant-default
@@ -372,13 +372,13 @@ services:
       AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED: "false"
       INITIAL_TENANT_REQUEST_ID: docker-local-initial-tenant
       INITIAL_TENANT_CODE: enterprise
-      INITIAL_TENANT_NAME: Domainry Enterprise
+      INITIAL_TENANT_NAME: Praxis Enterprise
       INITIAL_TENANT_ADMIN_LOGIN_ID: admin@example.com
       INITIAL_TENANT_ADMIN_NAME: Administrator
       INITIAL_TENANT_CREDENTIAL_FILE: /app/data/initial-tenant-credential.json
-      DOMAINRY_MONITORING_ENDPOINT: ${DOMAINRY_MONITORING_ENDPOINT:-http://host.docker.internal:8090}
-      DOMAINRY_CODE_SESSION_PUBLIC_URL: ${DOMAINRY_CODE_SESSION_PUBLIC_URL:-http://localhost:31800/}
-      IDENTITY_BROWSER_RETURN_URLS: ${DOMAINRY_CONSOLE_BROWSER_RETURN_URLS:-http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback}
+      PRAXIS_CONSOLE_INTERNAL_ENDPOINT: ${PRAXIS_CONSOLE_INTERNAL_ENDPOINT:-http://127.0.0.1:31800}
+      PRAXIS_CODE_SESSION_PUBLIC_URL: ${PRAXIS_CODE_SESSION_PUBLIC_URL:-http://localhost:31800/}
+      IDENTITY_BROWSER_RETURN_URLS: ${PRAXIS_CONSOLE_BROWSER_RETURN_URLS:-http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback}
       PRAXIS_CONSOLE_MODULE_CATALOG_FILE: /run/config/praxis-console/catalog.json
       PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE: /run/config/praxis-console/catalog.sig
       PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE: /run/config/praxis-console/catalog.pub

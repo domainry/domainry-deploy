@@ -38,7 +38,7 @@ spec:
     - to:
         - podSelector:
             matchLabels:
-              app: domainry-console
+              app: praxis-console
       ports:
         - protocol: TCP
           port: 31800
@@ -109,7 +109,7 @@ spec:
               app: praxis-llm-gateway
         - podSelector:
             matchLabels:
-              app: domainry-console
+              app: praxis-console
         - podSelector:
             matchLabels:
               app: praxis-llm-usage
@@ -146,7 +146,7 @@ spec:
               app: praxis-node
         - podSelector:
             matchLabels:
-              app: domainry-console
+              app: praxis-console
         - podSelector:
             matchLabels:
               app: praxis-edge
@@ -160,11 +160,11 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: domainry-console
+  name: praxis-console
 spec:
   podSelector:
     matchLabels:
-      app: domainry-console
+      app: praxis-console
   policyTypes:
     - Ingress
   {{- if or .Values.edge.enabled .Values.networkPolicy.additionalConsoleIngress .Values.networkPolicy.runtimeHostCidrs }}

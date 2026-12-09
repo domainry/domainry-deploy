@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: domainry-console
+  name: praxis-console
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
@@ -11,16 +11,16 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-console
+  name: praxis-console
 spec:
   replicas: {{ .Values.console.replicas }}
   selector:
     matchLabels:
-      app: domainry-console
+      app: praxis-console
   template:
     metadata:
       labels:
-        app: domainry-console
+        app: praxis-console
     spec:
       automountServiceAccountToken: false
       {{- with .Values.console.serviceAccountName }}
@@ -72,9 +72,9 @@ spec:
             - name: INITIAL_TENANT_CREDENTIAL_FILE
               value: /app/data/initial-tenant-credential.json
             - name: AUDIT_EXPORT_TOKEN_KEY_FILE
-              value: /run/secrets/domainry-console-production/audit-export-token-key
+              value: /run/secrets/praxis-console-production/audit-export-token-key
             - name: INTEGRATION_SECRET_KEY_FILE
-              value: /run/secrets/domainry-console-production/integration-secret-key
+              value: /run/secrets/praxis-console-production/integration-secret-key
             - name: INTEGRATION_ACTIVE_KEY_ID
               value: {{ required "console.keyIDs.integration is required" .Values.console.keyIDs.integration | quote }}
             - name: KNOWLEDGE_FILE_STORAGE_DRIVER
@@ -111,9 +111,9 @@ spec:
                   key: {{ $.Values.console.knowledge.s3.credentials.sessionTokenKey | quote }}
                   optional: true
             {{- end }}
-            - name: DOMAINRY_MONITORING_ENDPOINT
-              value: {{ .Values.console.monitoringEndpoint | quote }}
-            - name: DOMAINRY_CODE_SESSION_PUBLIC_URL
+            - name: PRAXIS_CONSOLE_INTERNAL_ENDPOINT
+              value: {{ .Values.console.internalEndpoint | quote }}
+            - name: PRAXIS_CODE_SESSION_PUBLIC_URL
               value: {{ .Values.console.codeSessionPublicURL | quote }}
             - name: IDENTITY_BROWSER_RETURN_URLS
               value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
@@ -134,7 +134,7 @@ spec:
             - name: data
               mountPath: /app/data
             - name: production-secrets
-              mountPath: /run/secrets/domainry-console-production
+              mountPath: /run/secrets/praxis-console-production
               readOnly: true
             - name: browser-identity
               mountPath: /run/secrets/praxis-console/browser-credential
@@ -146,7 +146,7 @@ spec:
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: domainry-console
+            claimName: praxis-console
         - name: production-secrets
           secret:
             secretName: {{ required "console.productionSecrets.existingSecret is required" .Values.console.productionSecrets.existingSecret | quote }}
@@ -178,11 +178,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-console
+  name: praxis-console
 spec:
   type: {{ ternary "ClusterIP" "NodePort" .Values.edge.enabled }}
   selector:
-    app: domainry-console
+    app: praxis-console
   ports:
     - name: http
       port: 31800

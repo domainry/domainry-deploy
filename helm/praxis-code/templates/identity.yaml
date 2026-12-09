@@ -83,7 +83,7 @@ spec:
             - name: AUTH_ISSUER
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: AUTH_AUDIENCE
-              value: domainry-runtime
+              value: praxis-runtime
             - name: AUTH_DEFAULT_PASSWORD_FILE
               value: /run/secrets/praxis-identity/auth-default-password
             - name: AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED

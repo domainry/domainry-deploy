@@ -137,13 +137,13 @@ console:
   initialTenant:
     requestID: initial-tenant
     code: enterprise
-    name: Domainry Enterprise
+    name: Praxis Enterprise
     adminLoginID: admin@example.com
     adminName: Administrator
-  monitoringEndpoint: http://domainry-monitoring:8090
+  internalEndpoint: http://praxis-edge:31800
   codeSessionPublicURL: https://code.example.com/
   productionSecrets:
-    existingSecret: domainry-console-production
+    existingSecret: praxis-console-production
     auditExportTokenKey: audit-export-token-key
     integrationSecretKey: integration-secret-key
   keyIDs:
@@ -152,8 +152,8 @@ console:
     storageDriver: s3
     s3:
       region: us-east-1
-      bucket: domainry-console-documents
-      prefix: domainry-console
+      bucket: praxis-console-documents
+      prefix: praxis-console
       endpoint: ""
       forcePathStyle: false
       credentials:

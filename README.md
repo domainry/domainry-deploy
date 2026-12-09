@@ -49,7 +49,7 @@ Tenant 是 Secret 的绝对边界。Tenant-owned Secret 仅表示同一租户内
 
 ```bash
 docker compose --file compose.yaml config --no-interpolate --quiet
-helm lint helm/domainry-code
+helm lint helm/praxis-code
 docker buildx bake --file docker-bake.hcl --print
 ```
 
@@ -94,7 +94,7 @@ Guard 的 Workload Identity 私钥与 Admission Signing Key 是两把独立的 `
 
 ## Kubernetes
 
-Chart 当前仍位于 `helm/domainry-code`，目录和 Kubernetes 资源名的 Praxis 命名清理尚未完成。部署前至少创建以下 Secret：
+Chart 固定位于 `helm/praxis-code`，服务自有 Repository、Binary、环境变量、镜像和 Kubernetes Resource 统一使用 `praxis-` / `PRAXIS_` 前缀；`github.com/domainry/...` 仅是组织坐标，`domainry-*` 只允许指向正式框架包。部署前至少创建以下 Secret：
 
 ```bash
 kubectl create secret generic praxis-node-enrollment-key \

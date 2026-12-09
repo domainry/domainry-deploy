@@ -90,7 +90,7 @@ case "${mode}" in
     ;;
   helm)
     command -v helm >/dev/null
-    helm upgrade --install praxis-code "${release_root}/helm/domainry-code" \
+    helm upgrade --install praxis-code "${release_root}/helm/praxis-code" \
       --namespace "${namespace}" --create-namespace --atomic --wait \
       --set-string "version=${version}" \
       --set-string "identity.image=${identity_image}" \
