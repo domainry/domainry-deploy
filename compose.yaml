@@ -37,6 +37,7 @@ services:
       retries: 6
 
   identity:
+    container_name: praxis-identity-development
     image: ${PRAXIS_IDENTITY_IMAGE}
     restart: unless-stopped
     environment:
@@ -434,6 +435,8 @@ services:
       - "${PRAXIS_RUNTIME_EGRESS_BROKER_IMAGE:?set PRAXIS_RUNTIME_EGRESS_BROKER_IMAGE to an immutable image digest}"
       - "--runtime-egress-destination"
       - "api.openai.com"
+      - "--runtime-development-identity-container"
+      - "praxis-identity-development"
       - "--runtime-development-gateway-container"
       - "praxis-model-development"
       - "--runtime-development-git-broker-container"
