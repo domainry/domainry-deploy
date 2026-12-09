@@ -18,6 +18,7 @@ jq -e '
   ((command("node") | test("usage|notification|code-event|conversation|secret-(endpoint|token)|domainry-secret|praxis-secret|guard-(token|endpoint|signing)"; "i")) | not)
   and ((targets("node") | test("usage|notification|code-event|conversation|domainry-secret|praxis-secret|/run/secrets/praxis-llm-guard"; "i")) | not)
   and (command("node") | contains("--runtime-bind-address\n127.0.0.1"))
+  and (command("node") | contains("--development"))
   and (command("node") | contains("--runtime-admission-trust-bundle-file\n/run/config/praxis-llm-guard/admission-trust-bundle.json"))
   and (command("node") | contains("--control-command-trust-bundle-file\n/run/config/praxis-control/command-trust-bundle.json"))
   and (command("node") | contains("--runtime-development-gateway-container\npraxis-model-development"))
@@ -52,6 +53,7 @@ jq -e '
   and (environment("control") | .PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE == "/run/config/praxis-control/node-connections.json")
   and (targets("control") | contains("/run/config/praxis-control/node-connections.json"))
   and (environment("control") | .PRAXIS_CONTROL_RUNTIME_CONFIG_FILE == "/run/config/praxis-control/runtime.json")
+  and (environment("control") | .PRAXIS_CONTROL_ARTIFACT_DIR == "/var/lib/praxis-control/artifacts")
   and (targets("control") | contains("/run/config/praxis-control/runtime.json"))
   and (environment("identity") | .APP_ENV == "development")
   and (environment("identity") | .AUTH_DEFAULT_PASSWORD == "Domainry!123")
@@ -215,6 +217,11 @@ require "$node" '--runtime-egress-destination'
 require "$node" '/run/config/praxis-llm-guard/admission-trust-bundle\.json'
 require "$node" '/run/config/praxis-control/command-trust-bundle\.json'
 require "$node" '--node-id'
+require "$node" '--control-url'
+require "$node" 'https://praxis-control:31900'
+require "$node" '--control-ca-bundle-file'
+require "$node" '/run/config/praxis-control/ca\.crt'
+reject "$node" '--development|http://praxis-control:31900|AWS_ACCESS_KEY_ID|AWS_SECRET_ACCESS_KEY|GOOGLE_APPLICATION_CREDENTIALS'
 if ! awk '
   /name: praxis-node/ { node_policy = 1 }
   node_policy && /app: praxis-relay/ { relay_target = 1 }
@@ -257,6 +264,13 @@ require "$control" 'PRAXIS_IDENTITY_TRUST_BUNDLE_FILE'
 require "$control" '/run/config/praxis-identity/identity-jwks.json'
 require "$control" 'PRAXIS_NODE_ENROLLMENT_KEY_FILE'
 require "$control" 'PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE'
+require "$control" 'PRAXIS_CONTROL_ARTIFACT_DIR'
+require "$control" '/var/lib/praxis-control/artifacts'
+require "$control" 'PRAXIS_CONTROL_TLS_CERT_FILE'
+require "$control" 'PRAXIS_CONTROL_TLS_KEY_FILE'
+require "$control" '/run/secrets/praxis-control/tls\.crt'
+require "$control" '/run/secrets/praxis-control/tls\.key'
+require "$control" 'scheme:[[:space:]]+HTTPS'
 require "$source_owners" 'PRAXIS_LLM_GUARD_ENDPOINT'
 if ! awk '
   /name: praxis-llm-guard/ { guard = 1 }
@@ -373,6 +387,9 @@ require "$kubernetes_edge" 'praxis-runtime-gateway\.praxis-runtimes\.svc:32110'
 require "$kubernetes_edge" 'header_up -Authorization'
 require "$kubernetes_edge" 'header_up -Cookie'
 require "$kubernetes_edge" '@controlService path /api/control-service/v1/\*'
+require "$kubernetes_edge" 'reverse_proxy https://praxis-control:31900'
+require "$kubernetes_edge" 'tls_trust_pool file /run/config/praxis-control/ca\.crt'
+reject "$kubernetes_edge" '/internal/artifacts|/v1/nodes'
 require "$kubernetes_edge" '@gitBroker path /api/git/v1/\*'
 require "$kubernetes_edge" 'praxis-git-broker:31950'
 require "$kubernetes_edge" 'header_up -X-Forwarded-For'

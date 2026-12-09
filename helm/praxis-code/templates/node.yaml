@@ -22,7 +22,9 @@ spec:
             - "--node-id"
             - "node-$(PRAXIS_NODE_HOST_NAME)"
             - "--control-url"
-            - "http://praxis-control:31900"
+            - "https://praxis-control:31900"
+            - "--control-ca-bundle-file"
+            - "/run/config/praxis-control/ca.crt"
             - "--control-enrollment-key-file"
             - "/run/secrets/praxis-node-enrollment-key"
             - "--control-command-trust-bundle-file"
@@ -88,6 +90,10 @@ spec:
               mountPath: /run/config/praxis-control/command-trust-bundle.json
               subPath: command-trust-bundle.json
               readOnly: true
+            - name: control-ca
+              mountPath: /run/config/praxis-control/ca.crt
+              subPath: ca.crt
+              readOnly: true
       volumes:
         - name: state
           hostPath:
@@ -116,4 +122,11 @@ spec:
             items:
               - key: {{ required "node.controlCommandTrustBundle.configMapKey is required" .Values.node.controlCommandTrustBundle.configMapKey | quote }}
                 path: command-trust-bundle.json
+        - name: control-ca
+          secret:
+            secretName: {{ required "control.tls.existingSecret is required" .Values.control.tls.existingSecret | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "control.tls.caKey is required" .Values.control.tls.caKey | quote }}
+                path: ca.crt
 {{- end }}

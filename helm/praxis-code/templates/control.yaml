@@ -78,6 +78,12 @@ spec:
               value: /run/secrets/praxis-control/browser-credential
             - name: PRAXIS_CONTROL_BIND_HOST
               value: 0.0.0.0
+            - name: PRAXIS_CONTROL_ARTIFACT_DIR
+              value: /var/lib/praxis-control/artifacts
+            - name: PRAXIS_CONTROL_TLS_CERT_FILE
+              value: /run/secrets/praxis-control/tls.crt
+            - name: PRAXIS_CONTROL_TLS_KEY_FILE
+              value: /run/secrets/praxis-control/tls.key
             - name: PRAXIS_CONTROL_DEVELOPMENT
               value: {{ .Values.control.development | quote }}
             - name: PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS
@@ -143,11 +149,19 @@ spec:
               value: {{ required "control.runtime.kubernetes.gatewayPublicOrigin is required" .Values.control.runtime.kubernetes.gatewayPublicOrigin | quote }}
             {{- end }}
           ports:
-            - name: http
+            - name: https
               containerPort: 31900
           volumeMounts:
             - name: data
               mountPath: /var/lib/praxis-control
+            - name: control-tls
+              mountPath: /run/secrets/praxis-control/tls.crt
+              subPath: tls.crt
+              readOnly: true
+            - name: control-tls
+              mountPath: /run/secrets/praxis-control/tls.key
+              subPath: tls.key
+              readOnly: true
             - name: workload-identity
               mountPath: /run/secrets/praxis-control/workload.key
               subPath: private-key
@@ -188,15 +202,26 @@ spec:
           readinessProbe:
             httpGet:
               path: /ready
-              port: http
+              port: https
+              scheme: HTTPS
           livenessProbe:
             httpGet:
               path: /live
-              port: http
+              port: https
+              scheme: HTTPS
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: praxis-control
+        - name: control-tls
+          secret:
+            secretName: {{ required "control.tls.existingSecret is required" .Values.control.tls.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "control.tls.certificateKey is required" .Values.control.tls.certificateKey | quote }}
+                path: tls.crt
+              - key: {{ required "control.tls.privateKeyKey is required" .Values.control.tls.privateKeyKey | quote }}
+                path: tls.key
         - name: workload-identity
           secret:
             secretName: {{ required "control.workloadIdentity.existingSecret is required" .Values.control.workloadIdentity.existingSecret | quote }}
@@ -280,6 +305,6 @@ spec:
   selector:
     app: praxis-control
   ports:
-    - name: http
+    - name: https
       port: 31900
-      targetPort: http
+      targetPort: https

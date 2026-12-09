@@ -61,6 +61,11 @@ control:
   managementOrigins:
     - https://console.example.com
   development: false
+  tls:
+    existingSecret: praxis-control-tls
+    certificateKey: tls.crt
+    privateKeyKey: tls.key
+    caKey: ca.crt
   guardEndpoint: https://guard.example.com
   developmentGuardHost: ""
   browserIdentity:

@@ -331,6 +331,7 @@ services:
       PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
       PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE: /run/config/praxis-control/node-connections.json
       PRAXIS_CONTROL_RUNTIME_CONFIG_FILE: /run/config/praxis-control/runtime.json
+      PRAXIS_CONTROL_ARTIFACT_DIR: /var/lib/praxis-control/artifacts
     networks:
       - default
       - edge
@@ -407,6 +408,7 @@ services:
   node:
     image: ${PRAXIS_NODE_IMAGE}
     command:
+      - "--development"
       - "--data-dir"
       - "/var/lib/praxis-node"
       - "--node-id"

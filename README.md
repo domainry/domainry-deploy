@@ -99,6 +99,10 @@ Chart 固定位于 `helm/praxis-code`，服务自有 Repository、Binary、环�
 ```bash
 kubectl create secret generic praxis-node-enrollment-key \
   --from-file=key=./praxis-node-enrollment-key
+kubectl create secret generic praxis-control-tls \
+  --from-file=tls.crt=./praxis-control.crt \
+  --from-file=tls.key=./praxis-control.key \
+  --from-file=ca.crt=./praxis-control-ca.crt
 kubectl create secret generic praxis-identity-runtime-jwks \
   --from-file=identity-jwks.json=./identity-jwks.json
 kubectl create secret generic praxis-llm-guard-admission-signing-key \
@@ -106,6 +110,8 @@ kubectl create secret generic praxis-llm-guard-admission-signing-key \
 kubectl create configmap praxis-llm-guard-admission-trust-bundle \
   --from-file=admission-trust-bundle.json=./guard-admission-trust-bundle.json
 ```
+
+Control 证书必须包含 `praxis-control`（以及实际使用的完整 Service DNS）SAN。生产 Control 只监听 TLS 1.3：Node 和 Edge 只信任 `praxis-control-tls` 中显式挂载的 CA，不允许跳过证书验证；Node 不得使用 `--development`。本地 Compose 明文 HTTP 只由显式开发模式开放。快照对象写入 Control PVC 的 `/var/lib/praxis-control/artifacts`，Node 不挂载该目录，也不接收对象存储或云厂商凭据。
 
 Chart 不再接受 Control Context HMAC、Runtime Conversation Key、Relay Shared Secret、Runtime Code Event Credential、Secret Node Token 或 Usage Node Token。`control.identityEndpoint`、`control.identityIssuer` 和 `control.managementOrigins` 是显式配置；其他 Source Owner Secret 仍是当前开发合同的一部分，后续由 Service Identity 改造删除。
 

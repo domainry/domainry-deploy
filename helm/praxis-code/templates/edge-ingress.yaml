@@ -46,17 +46,24 @@ data:
 
       @control path /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
       handle @control {
-        reverse_proxy praxis-control:31900
+        reverse_proxy https://praxis-control:31900 {
+          transport http {
+            tls_trust_pool file /run/config/praxis-control/ca.crt
+          }
+        }
       }
 
       @controlService path /api/control-service/v1/*
       handle @controlService {
-        reverse_proxy praxis-control:31900 {
+        reverse_proxy https://praxis-control:31900 {
           header_up -Cookie
           header_up -Forwarded
           header_up -X-Forwarded-For
           header_up -X-Forwarded-Host
           header_up -X-Forwarded-Proto
+          transport http {
+            tls_trust_pool file /run/config/praxis-control/ca.crt
+          }
         }
       }
 
@@ -137,6 +144,10 @@ spec:
               mountPath: /etc/caddy/Caddyfile
               subPath: Caddyfile
               readOnly: true
+            - name: control-ca
+              mountPath: /run/config/praxis-control/ca.crt
+              subPath: ca.crt
+              readOnly: true
             - name: runtime-config
               mountPath: /config
             - name: runtime-data
@@ -146,6 +157,13 @@ spec:
           configMap:
             name: praxis-edge
             defaultMode: 0444
+        - name: control-ca
+          secret:
+            secretName: {{ required "control.tls.existingSecret is required" .Values.control.tls.existingSecret | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "control.tls.caKey is required" .Values.control.tls.caKey | quote }}
+                path: ca.crt
         - name: runtime-config
           emptyDir: {}
         - name: runtime-data
