@@ -68,6 +68,19 @@ type admissionTrustBundle struct {
 	Keys            []admissionPublicKey `json:"keys"`
 }
 
+type controlCommandPublicKey struct {
+	KeyID     string `json:"keyId"`
+	Algorithm string `json:"algorithm"`
+	PublicKey string `json:"publicKey"`
+}
+
+type controlCommandTrustBundle struct {
+	ContractVersion string                    `json:"contractVersion"`
+	Issuer          string                    `json:"issuer"`
+	Audience        string                    `json:"audience"`
+	Keys            []controlCommandPublicKey `json:"keys"`
+}
+
 type workloadSpec struct {
 	ApplicationKey string
 	Permissions    []permission
@@ -143,6 +156,30 @@ func generate(output, tenantID string) error {
 	}, 0o644); err != nil {
 		return err
 	}
+	controlCommandSeed := make([]byte, ed25519.SeedSize)
+	if _, err := rand.Read(controlCommandSeed); err != nil {
+		return errors.New("generate Control command signing key")
+	}
+	controlCommandPrivate := ed25519.NewKeyFromSeed(controlCommandSeed)
+	controlCommandPublic := controlCommandPrivate.Public().(ed25519.PublicKey)
+	controlCommandDigest := sha256.Sum256(controlCommandPublic)
+	controlCommandKeyID := "praxis-control-command-" + hex.EncodeToString(controlCommandDigest[:16])
+	controlCommandSigningKeyPath := filepath.Join(abs, "control-command-signing.key")
+	if err := writeExclusive(controlCommandSigningKeyPath, []byte(base64.RawURLEncoding.EncodeToString(controlCommandSeed)+"\n"), 0o600); err != nil {
+		return err
+	}
+	controlCommandTrustBundlePath := filepath.Join(abs, "control-command-trust-bundle.json")
+	if err := writeJSON(controlCommandTrustBundlePath, controlCommandTrustBundle{
+		ContractVersion: "praxis-control-command-trust-bundle-v1",
+		Issuer:          "praxis-control",
+		Audience:        "praxis-node",
+		Keys: []controlCommandPublicKey{{
+			KeyID: controlCommandKeyID, Algorithm: "Ed25519",
+			PublicKey: base64.RawURLEncoding.EncodeToString(controlCommandPublic),
+		}},
+	}, 0o644); err != nil {
+		return err
+	}
 
 	specs := []workloadSpec{
 		{ApplicationKey: "praxis-control", Permissions: controlPermissions()},
@@ -163,6 +200,9 @@ func generate(output, tenantID string) error {
 	}
 	document := workloadDocument{Workloads: make([]workload, 0, len(specs))}
 	environment := map[string]string{
+		"PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE":    controlCommandSigningKeyPath,
+		"PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID":      controlCommandKeyID,
+		"PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE":   controlCommandTrustBundlePath,
 		"PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS":  "http://localhost:31800,http://127.0.0.1:31800",
 		"PRAXIS_IDENTITY_RUNTIME_ISSUER":             "http://localhost:31810/runtime",
 		"PRAXIS_IDENTITY_SIGNING_KEY_FILE":           filepath.Join(abs, "runtime-signing-key"),

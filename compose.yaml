@@ -272,6 +272,8 @@ services:
       PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS: ${PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS:?set PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS}
       PRAXIS_CONTROL_WORKLOAD_KEY_ID: ${PRAXIS_CONTROL_WORKLOAD_KEY_ID:?set PRAXIS_CONTROL_WORKLOAD_KEY_ID}
       PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-control/workload.key
+      PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID: ${PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID:?set PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID}
+      PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE: /run/secrets/praxis-control/command-signing.key
       PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
       PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE: /run/config/praxis-control/node-connections.json
       PRAXIS_CONTROL_RUNTIME_CONFIG_FILE: /run/config/praxis-control/runtime.json
@@ -281,6 +283,7 @@ services:
     volumes:
       - control-data:/var/lib/praxis-control
       - ${PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-control/workload.key:ro
+      - ${PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE:?set PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE}:/run/secrets/praxis-control/command-signing.key:ro
       - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-control/node-enrollment.key:ro
       - ./control-node-connections.compose.json:/run/config/praxis-control/node-connections.json:ro
       - ${PRAXIS_CONTROL_RUNTIME_CONFIG_FILE:?set PRAXIS_CONTROL_RUNTIME_CONFIG_FILE}:/run/config/praxis-control/runtime.json:ro
@@ -357,6 +360,8 @@ services:
       - "http://control:31900"
       - "--control-enrollment-key-file"
       - "/run/secrets/praxis-node-enrollment-key"
+      - "--control-command-trust-bundle-file"
+      - "/run/config/praxis-control/command-trust-bundle.json"
       - "--placement"
       - "enterprise"
       - "--enterprise-site-id"
@@ -393,6 +398,7 @@ services:
       - node-data:/var/lib/praxis-node
       - /var/run/docker.sock:/var/run/docker.sock
       - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-node-enrollment-key:ro
+      - ${PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE:?set PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE}:/run/config/praxis-control/command-trust-bundle.json:ro
       - ${PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE:?set PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE}:/run/config/praxis-llm-guard/admission-trust-bundle.json:ro
 
 volumes:

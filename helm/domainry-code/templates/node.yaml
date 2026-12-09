@@ -25,6 +25,8 @@ spec:
             - "http://praxis-control:31900"
             - "--control-enrollment-key-file"
             - "/run/secrets/praxis-node-enrollment-key"
+            - "--control-command-trust-bundle-file"
+            - "/run/config/praxis-control/command-trust-bundle.json"
             - "--placement"
             - "enterprise"
             - "--enterprise-site-id"
@@ -82,6 +84,10 @@ spec:
               mountPath: /run/config/praxis-llm-guard/admission-trust-bundle.json
               subPath: admission-trust-bundle.json
               readOnly: true
+            - name: control-command-trust-bundle
+              mountPath: /run/config/praxis-control/command-trust-bundle.json
+              subPath: command-trust-bundle.json
+              readOnly: true
       volumes:
         - name: state
           hostPath:
@@ -104,4 +110,10 @@ spec:
             items:
               - key: {{ required "node.runtimeAdmissionTrustBundle.configMapKey is required" .Values.node.runtimeAdmissionTrustBundle.configMapKey | quote }}
                 path: admission-trust-bundle.json
+        - name: control-command-trust-bundle
+          configMap:
+            name: {{ required "node.controlCommandTrustBundle.existingConfigMap is required" .Values.node.controlCommandTrustBundle.existingConfigMap | quote }}
+            items:
+              - key: {{ required "node.controlCommandTrustBundle.configMapKey is required" .Values.node.controlCommandTrustBundle.configMapKey | quote }}
+                path: command-trust-bundle.json
 {{- end }}

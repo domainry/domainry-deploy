@@ -19,10 +19,12 @@ jq -e '
   and ((targets("node") | test("usage|notification|code-event|conversation|domainry-secret|praxis-secret|/run/secrets/praxis-llm-guard"; "i")) | not)
   and (command("node") | contains("--runtime-bind-address\n127.0.0.1"))
   and (command("node") | contains("--runtime-admission-trust-bundle-file\n/run/config/praxis-llm-guard/admission-trust-bundle.json"))
+  and (command("node") | contains("--control-command-trust-bundle-file\n/run/config/praxis-control/command-trust-bundle.json"))
   and (command("node") | contains("--runtime-development-gateway-container\npraxis-model-development"))
   and (command("node") | contains("--runtime-egress-broker-image"))
   and (command("node") | contains("--runtime-egress-destination\napi.openai.com"))
   and (targets("node") | contains("/run/config/praxis-llm-guard/admission-trust-bundle.json"))
+  and (targets("node") | contains("/run/config/praxis-control/command-trust-bundle.json"))
   and (command("node") | contains("--node-id\nnode-docker-local"))
   and ((.services.node.depends_on | keys) == ["control", "model"])
   and ((command("control") | test("runtime-conversation|relay-public|relay-node"; "i")) | not)
@@ -39,6 +41,9 @@ jq -e '
   and (environment("control") | has("PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS"))
   and ((targets("control") | test("context-key|model-token|usage-token|secret-token"; "i")) | not)
   and (targets("control") | contains("/run/secrets/praxis-control/workload.key"))
+  and (environment("control") | has("PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID"))
+  and (environment("control") | .PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE == "/run/secrets/praxis-control/command-signing.key")
+  and (targets("control") | contains("/run/secrets/praxis-control/command-signing.key"))
   and (targets("control") | contains("/run/secrets/praxis-control/node-enrollment.key"))
   and (environment("control") | .PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE == "/run/config/praxis-control/node-connections.json")
   and (targets("control") | contains("/run/config/praxis-control/node-connections.json"))
@@ -103,6 +108,7 @@ helm template praxis-code "$repository/helm/domainry-code" \
   --set networkPolicy.enabled=true \
   --set edge.enabled=false \
   --set control.runtime.driver=remote_docker \
+  --set control.commandSigningKey.keyID=control-command-key-1 \
   --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
   --output-dir "$rendered" >/dev/null
 
@@ -111,6 +117,7 @@ helm template praxis-code "$repository/helm/domainry-code" \
   --set 'edge.image=caddy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' \
   --set-json 'edge.networkPolicyIngressPeers=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress-nginx"}}}]' \
   --set control.runtime.driver=kubernetes \
+  --set control.commandSigningKey.keyID=control-command-key-1 \
   --set control.runtime.kubernetes.storageClass=encrypted-rwo \
   --set control.runtime.kubernetes.runtimeClass=gvisor \
   --set control.runtime.kubernetes.nodeSelectorValue=dedicated \
@@ -180,9 +187,11 @@ require "$node" '--runtime-bind-address'
 require "$node" '127\.0\.0\.1'
 require "$node" '/run/secrets/praxis-node-enrollment-key'
 require "$node" '--runtime-admission-trust-bundle-file'
+require "$node" '--control-command-trust-bundle-file'
 require "$node" '--runtime-egress-broker-image'
 require "$node" '--runtime-egress-destination'
 require "$node" '/run/config/praxis-llm-guard/admission-trust-bundle\.json'
+require "$node" '/run/config/praxis-control/command-trust-bundle\.json'
 require "$node" '--node-id'
 if ! awk '
   /name: praxis-node/ { node_policy = 1 }
@@ -208,6 +217,9 @@ require "$identity" 'readOnlyRootFilesystem:[[:space:]]+true'
 reject "$identity" 'AUTH_DEFAULT_PASSWORD:[[:space:]]*$|AUTH_JWT_SECRET:[[:space:]]*$|IDENTITY_DATA_SECRET_KEY:[[:space:]]*$|IDENTITY_OPERATIONS_ACCESS_TOKEN:[[:space:]]*$'
 reject "$control" 'runtime-conversation|relay-public|relay-node|DOMAINRY_RELAY_SHARED_SECRET'
 reject "$control" 'model-token|model-endpoint|PRAXIS_MODEL_TOKEN_FILE'
+require "$control" 'PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID'
+require "$control" 'PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE'
+require "$control" '/run/secrets/praxis-control/command-signing\.key'
 require "$control" 'IDENTITY_AUDIENCE'
 require "$control" 'praxis-control'
 require "$control" 'PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS'
