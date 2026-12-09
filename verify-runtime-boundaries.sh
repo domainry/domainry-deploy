@@ -4,7 +4,8 @@ set -eu
 repository=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 document=$(mktemp)
 rendered=$(mktemp -d)
-trap 'rm -f "$document"; rm -rf "$rendered"' EXIT
+rendered_kubernetes=$(mktemp -d)
+trap 'rm -f "$document"; rm -rf "$rendered" "$rendered_kubernetes"' EXIT
 
 docker compose --project-directory "$repository" --file "$repository/compose.yaml" \
   config --no-interpolate --format json > "$document"
@@ -100,11 +101,34 @@ fi
 
 helm template praxis-code "$repository/helm/domainry-code" \
   --set networkPolicy.enabled=true \
+  --set edge.enabled=false \
+  --set control.runtime.driver=remote_docker \
   --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
   --output-dir "$rendered" >/dev/null
 
+helm template praxis-code "$repository/helm/domainry-code" \
+  --set networkPolicy.enabled=true \
+  --set 'edge.image=caddy@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc' \
+  --set-json 'edge.networkPolicyIngressPeers=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress-nginx"}}}]' \
+  --set control.runtime.driver=kubernetes \
+  --set control.runtime.kubernetes.storageClass=encrypted-rwo \
+  --set control.runtime.kubernetes.runtimeClass=gvisor \
+  --set 'control.runtime.kubernetes.egressBrokerImage=ghcr.io/domainry/praxis-node@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
+  --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+  --output-dir "$rendered_kubernetes" >/dev/null
+
+if ! grep -Fq 'lookup "v1" "ConfigMap" $runtimeNamespace "praxis-runtime-egress-policy"' \
+  "$repository/helm/domainry-code/templates/runtime-infrastructure.yaml"; then
+  echo "Helm upgrades do not preserve the live Runtime egress policy" >&2
+  exit 1
+fi
+
 rendered_file() {
   find "$rendered" -path "*/templates/$1" -type f -print -quit
+}
+
+kubernetes_rendered_file() {
+  find "$rendered_kubernetes" -path "*/templates/$1" -type f -print -quit
 }
 
 reject() {
@@ -133,10 +157,21 @@ console=$(rendered_file console.yaml)
 source_owners=$(rendered_file source-owners.yaml)
 guard=$(rendered_file guard.yaml)
 network_policy=$(rendered_file network-policy.yaml)
+kubernetes_control=$(kubernetes_rendered_file control.yaml)
+kubernetes_edge=$(kubernetes_rendered_file edge-ingress.yaml)
+kubernetes_runtime=$(kubernetes_rendered_file runtime-infrastructure.yaml)
+kubernetes_network_policy=$(kubernetes_rendered_file network-policy.yaml)
 
 for file in "$node" "$identity" "$control" "$relay" "$console" "$source_owners" "$guard" "$network_policy"; do
   test -n "$file"
 done
+for file in "$kubernetes_control" "$kubernetes_edge" "$kubernetes_runtime" "$kubernetes_network_policy"; do
+  test -n "$file"
+done
+if test -n "$(kubernetes_rendered_file node.yaml)"; then
+  echo "Kubernetes Runtime mode still deploys the Docker Node" >&2
+  exit 1
+fi
 
 reject "$node" 'usage|notification|code-event|conversation|secret-(endpoint|token)|domainry-secret|praxis-secret|guard-(token|endpoint|signing)|/run/secrets/praxis-llm-guard'
 require "$node" '--runtime-bind-address'
@@ -212,5 +247,34 @@ reject "$source_owners" 'PRAXIS_LLM_(GATEWAY|USAGE)_DATABASE_(DRIVER|DSN|SCHEMA|
 require "$guard" 'DATABASE_DRIVER'
 require "$guard" 'APP_DB_PATH'
 reject "$guard" 'DATABASE_DSN'
+
+require "$kubernetes_control" 'serviceAccountName:[[:space:]]+praxis-control-runtime-driver'
+require "$kubernetes_control" 'expirationSeconds:[[:space:]]+600'
+require "$kubernetes_control" 'audience:[[:space:]]+https://kubernetes.default.svc'
+require "$kubernetes_control" 'PRAXIS_CONTROL_RUNTIME_ACCESS_KEY_FILE'
+require "$kubernetes_control" 'PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT'
+require "$kubernetes_control" 'PRAXIS_CONTROL_KUBERNETES_GATEWAY_NAMESPACE'
+require "$kubernetes_control" 'PRAXIS_RUNTIME_GATEWAY_PUBLIC_ORIGIN'
+require "$kubernetes_edge" '@runtimeGateway path /api/runtime/v1/runtimes/\*'
+require "$kubernetes_edge" 'praxis-runtime-gateway\.praxis-runtimes\.svc:32110'
+require "$kubernetes_edge" 'header_up -Authorization'
+require "$kubernetes_edge" 'header_up -Cookie'
+require "$kubernetes_runtime" 'pod-security.kubernetes.io/enforce:[[:space:]]+restricted'
+require "$kubernetes_runtime" 'automountServiceAccountToken:[[:space:]]+false'
+require "$kubernetes_runtime" 'resources:[[:space:]]+\["pods/exec"\]'
+require "$kubernetes_runtime" 'resourceNames:[[:space:]]+\["praxis-runtime-egress-policy"\]'
+require "$kubernetes_runtime" 'verbs:[[:space:]]+\["get", "update"\]'
+require "$kubernetes_runtime" 'ghcr.io/domainry/praxis-node@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+require "$kubernetes_runtime" '--public-policy-file'
+require "$kubernetes_runtime" 'name:[[:space:]]+praxis-runtime-gateway'
+require "$kubernetes_runtime" '--runtime-namespace'
+require "$kubernetes_runtime" 'port:[[:space:]]+32110'
+require "$kubernetes_runtime" 'port:[[:space:]]+3000'
+require "$kubernetes_runtime" 'readOnlyRootFilesystem:[[:space:]]+true'
+require "$kubernetes_runtime" 'drop:[[:space:]]+\["ALL"\]'
+require "$kubernetes_runtime" '169\.254\.0\.0/16'
+require "$kubernetes_runtime" '10\.0\.0\.0/8'
+reject "$kubernetes_runtime" 'resources:[[:space:]]+\["secrets"\]|verbs:[[:space:]]+\["\*"\]|hostPath:|imagePullSecrets:'
+reject "$kubernetes_network_policy" 'name:[[:space:]]+praxis-node'
 
 echo "Praxis Runtime deployment boundaries verified"

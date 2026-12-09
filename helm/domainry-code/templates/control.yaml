@@ -1,3 +1,7 @@
+{{- $runtimeImageDigest := required "control.runtime.imageDigest must be an immutable sha256 digest" .Values.control.runtime.imageDigest -}}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" $runtimeImageDigest) -}}
+{{- fail "control.runtime.imageDigest must be an immutable sha256 digest" -}}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -5,9 +9,10 @@ metadata:
 data:
   runtime.json: |
     {
+      "driver": {{ required "control.runtime.driver is required" .Values.control.runtime.driver | quote }},
       "runtimeImage": {
         "reference": {{ required "control.runtime.imageReference is required" .Values.control.runtime.imageReference | quote }},
-        "digest": {{ required "control.runtime.imageDigest must be an immutable sha256 digest" .Values.control.runtime.imageDigest | quote }}
+        "digest": {{ $runtimeImageDigest | quote }}
       },
       "runtimeProfiles": {{ toJson .Values.control.runtime.profiles }},
       "codingAgents": {{ toJson .Values.control.runtime.codingAgents }},
@@ -39,6 +44,9 @@ spec:
       labels:
         app: praxis-control
     spec:
+      {{- if eq .Values.control.runtime.driver "kubernetes" }}
+      serviceAccountName: praxis-control-runtime-driver
+      {{- end }}
       automountServiceAccountToken: false
       securityContext:
         runAsUser: 10002
@@ -54,6 +62,8 @@ spec:
             - name: APP_DB_PATH
               value: /var/lib/praxis-control/control.db
             - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_ISSUER
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
@@ -85,6 +95,36 @@ spec:
               value: /run/config/praxis-control/node-connections.json
             - name: PRAXIS_CONTROL_RUNTIME_CONFIG_FILE
               value: /run/config/praxis-control/runtime.json
+            {{- if eq .Values.control.runtime.driver "kubernetes" }}
+            - name: PRAXIS_CONTROL_RUNTIME_ACCESS_KEY_FILE
+              value: /run/secrets/praxis-control/runtime-access.key
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_NAMESPACE
+              value: {{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_SERVICE_ACCOUNT
+              value: praxis-runtime
+            - name: PRAXIS_CONTROL_KUBERNETES_STORAGE_CLASS
+              value: {{ required "control.runtime.kubernetes.storageClass is required" .Values.control.runtime.kubernetes.storageClass | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_CLASS
+              value: {{ required "control.runtime.kubernetes.runtimeClass is required" .Values.control.runtime.kubernetes.runtimeClass | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_POD_SECURITY_VERSION
+              value: {{ required "control.runtime.kubernetes.podSecurityVersion is required" .Values.control.runtime.kubernetes.podSecurityVersion | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_EPHEMERAL_STORAGE_BYTES
+              value: {{ required "control.runtime.kubernetes.ephemeralStorageBytes is required" .Values.control.runtime.kubernetes.ephemeralStorageBytes | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_CONTROL_NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_GATEWAY_NAMESPACE
+              value: {{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_NAMESPACE
+              value: {{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_DNS_NAMESPACE
+              value: {{ required "control.runtime.kubernetes.dnsNamespace is required" .Values.control.runtime.kubernetes.dnsNamespace | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_POLICY_CONFIG_MAP
+              value: praxis-runtime-egress-policy
+            - name: PRAXIS_CONTROL_KUBERNETES_EGRESS_DESTINATIONS
+              value: {{ required "control.runtime.kubernetes.egressDestinations is required" .Values.control.runtime.kubernetes.egressDestinations | join "," | quote }}
+            - name: PRAXIS_RUNTIME_GATEWAY_PUBLIC_ORIGIN
+              value: {{ required "control.runtime.kubernetes.gatewayPublicOrigin is required" .Values.control.runtime.kubernetes.gatewayPublicOrigin | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 31900
@@ -111,6 +151,15 @@ spec:
               mountPath: /run/config/praxis-control/runtime.json
               subPath: runtime.json
               readOnly: true
+            {{- if eq .Values.control.runtime.driver "kubernetes" }}
+            - name: runtime-access-key
+              mountPath: /run/secrets/praxis-control/runtime-access.key
+              subPath: key
+              readOnly: true
+            - name: kubernetes-identity
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /ready
@@ -156,6 +205,33 @@ spec:
             items:
               - key: runtime.json
                 path: runtime.json
+        {{- if eq .Values.control.runtime.driver "kubernetes" }}
+        - name: runtime-access-key
+          secret:
+            secretName: {{ required "control.runtime.accessKey.existingSecret is required" .Values.control.runtime.accessKey.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ required "control.runtime.accessKey.secretKey is required" .Values.control.runtime.accessKey.secretKey | quote }}
+                path: key
+        - name: kubernetes-identity
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  audience: https://kubernetes.default.svc
+                  expirationSeconds: 600
+                  path: token
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

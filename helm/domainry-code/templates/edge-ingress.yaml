@@ -49,6 +49,20 @@ data:
         reverse_proxy praxis-control:31900
       }
 
+      {{- if eq .Values.control.runtime.driver "kubernetes" }}
+      @runtimeGateway path /api/runtime/v1/runtimes/*
+      handle @runtimeGateway {
+        reverse_proxy praxis-runtime-gateway.{{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace }}.svc:32110 {
+          header_up -Authorization
+          header_up -Cookie
+          header_up -Forwarded
+          header_up -X-Forwarded-For
+          header_up -X-Forwarded-Host
+          header_up -X-Forwarded-Proto
+        }
+      }
+      {{- end }}
+
       handle {
         reverse_proxy domainry-console:31800
       }

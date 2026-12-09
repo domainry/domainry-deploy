@@ -56,8 +56,25 @@ spec:
       ports:
         - protocol: TCP
           port: 31942
+    {{- if eq .Values.control.runtime.driver "kubernetes" }}
     - to:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace | quote }}
+          podSelector:
+            matchLabels:
+              app: praxis-runtime-gateway
+      ports:
+        - protocol: TCP
+          port: 32110
+    {{- end }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "control.runtime.kubernetes.dnsNamespace is required" .Values.control.runtime.kubernetes.dnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
       ports:
         - protocol: UDP
           port: 53
@@ -162,6 +179,7 @@ spec:
   ingress: []
   {{- end }}
 ---
+{{- if ne .Values.control.runtime.driver "kubernetes" }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -188,12 +206,18 @@ spec:
         - protocol: TCP
           port: 31910
     - to:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "control.runtime.kubernetes.dnsNamespace is required" .Values.control.runtime.kubernetes.dnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
       ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
           port: 53
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

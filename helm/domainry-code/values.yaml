@@ -71,6 +71,7 @@ control:
     existingConfigMap: praxis-control-node-connections
     configMapKey: node-connections.json
   runtime:
+    driver: kubernetes
     imageReference: ghcr.io/domainry/praxis-code-runtime:0.1.3
     imageDigest: ""
     securityProfileRevision: runtime-security-v1
@@ -86,6 +87,22 @@ control:
     codingAgents:
       - provider: codex-acp
         modes: [smart_approve]
+    accessKey:
+      existingSecret: praxis-control-runtime-access-key
+      secretKey: key
+    kubernetes:
+      namespace: praxis-runtimes
+      storageClass: ""
+      runtimeClass: ""
+      podSecurityVersion: v1.37
+      ephemeralStorageBytes: "2147483648"
+      dnsNamespace: kube-system
+      egressBrokerImage: ""
+      gatewayPublicOrigin: https://console.example.com/api/runtime
+      egressDestinations:
+        - api.openai.com
+        - chatgpt.com
+        - identity.example.com
   workloadIdentity:
     keyID: replace-with-control-workload-key-id
     existingSecret: praxis-control-workload-identity

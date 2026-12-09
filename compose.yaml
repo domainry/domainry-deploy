@@ -62,8 +62,10 @@ services:
       PRAXIS_SERVICE_WORKLOADS_FILE: /run/config/praxis-identity/service-workloads.json
       PRAXIS_IDENTITY_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
     networks:
-      - default
-      - edge
+      default:
+        aliases:
+          - praxis-identity
+      edge: {}
     volumes:
       - identity-data:/var/lib/praxis-identity
       - ${PRAXIS_IDENTITY_SIGNING_KEY_FILE:?set PRAXIS_IDENTITY_SIGNING_KEY_FILE}:/run/secrets/praxis-identity/runtime-signing-key:ro
@@ -258,6 +260,7 @@ services:
       DATABASE_DRIVER: sqlite
       APP_DB_PATH: /var/lib/praxis-control/control.db
       IDENTITY_ENDPOINT: http://identity:31810
+      PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT: http://praxis-identity:31810
       IDENTITY_ISSUER: http://localhost:31810
       IDENTITY_AUDIENCE: praxis-control
       PRAXIS_CONTROL_BIND_HOST: 0.0.0.0

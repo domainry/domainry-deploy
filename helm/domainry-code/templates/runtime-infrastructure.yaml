@@ -1,0 +1,355 @@
+{{- if eq .Values.control.runtime.driver "kubernetes" }}
+{{- $runtimeNamespace := required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace -}}
+{{- $egressBrokerImage := required "control.runtime.kubernetes.egressBrokerImage must be immutable" .Values.control.runtime.kubernetes.egressBrokerImage -}}
+{{- if not (regexMatch "^.+@sha256:[a-f0-9]{64}$" $egressBrokerImage) -}}
+{{- fail "control.runtime.kubernetes.egressBrokerImage must use an immutable sha256 digest" -}}
+{{- end }}
+{{- $egressPolicy := "{\"version\":1,\"runtimes\":[]}" -}}
+{{- $existingEgressPolicy := lookup "v1" "ConfigMap" $runtimeNamespace "praxis-runtime-egress-policy" -}}
+{{- if and $existingEgressPolicy (hasKey $existingEgressPolicy.data "policy.json") -}}
+{{- $egressPolicy = index $existingEgressPolicy.data "policy.json" -}}
+{{- end }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $runtimeNamespace | quote }}
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: {{ required "control.runtime.kubernetes.podSecurityVersion is required" .Values.control.runtime.kubernetes.podSecurityVersion | quote }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: praxis-control-runtime-driver
+  namespace: {{ .Release.Namespace | quote }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: praxis-runtime
+  namespace: {{ $runtimeNamespace | quote }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: praxis-runtime-gateway
+  namespace: {{ $runtimeNamespace | quote }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: praxis-control-runtime-driver
+  namespace: {{ $runtimeNamespace | quote }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims", "services"]
+    verbs: ["get", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["praxis-runtime-egress-policy"]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["praxis-runtime"]
+    verbs: ["get"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: praxis-control-runtime-driver
+  namespace: {{ $runtimeNamespace | quote }}
+subjects:
+  - kind: ServiceAccount
+    name: praxis-control-runtime-driver
+    namespace: {{ .Release.Namespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: praxis-control-runtime-driver
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ printf "%s-praxis-runtime-namespace-reader" .Release.Name | quote }}
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: [{{ $runtimeNamespace | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ printf "%s-praxis-runtime-namespace-reader" .Release.Name | quote }}
+subjects:
+  - kind: ServiceAccount
+    name: praxis-control-runtime-driver
+    namespace: {{ .Release.Namespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ printf "%s-praxis-runtime-namespace-reader" .Release.Name | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: praxis-runtime-egress-policy
+  namespace: {{ $runtimeNamespace | quote }}
+  labels:
+    app.kubernetes.io/name: praxis-runtime-egress-policy
+    app.kubernetes.io/managed-by: praxis-control
+data:
+  policy.json: {{ $egressPolicy | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-runtime-egress
+  namespace: {{ $runtimeNamespace | quote }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: praxis-runtime-egress
+  template:
+    metadata:
+      labels:
+        app: praxis-runtime-egress
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: egress
+          image: {{ $egressBrokerImage | quote }}
+          args:
+            - egress
+            - --policy-file
+            - /run/praxis-egress/policy.json
+            - --public-policy-file
+            - --listen
+            - 0.0.0.0:32100
+          ports:
+            - name: proxy
+              containerPort: 32100
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: policy
+              mountPath: /run/praxis-egress/policy.json
+              subPath: policy.json
+              readOnly: true
+      volumes:
+        - name: policy
+          configMap:
+            name: praxis-runtime-egress-policy
+            defaultMode: 0444
+            items:
+              - key: policy.json
+                path: policy.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-egress
+  namespace: {{ $runtimeNamespace | quote }}
+spec:
+  selector:
+    app: praxis-runtime-egress
+  ports:
+    - name: proxy
+      port: 32100
+      targetPort: proxy
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-runtime-egress
+  namespace: {{ $runtimeNamespace | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-runtime-egress
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: praxis-runtime
+      ports:
+        - protocol: TCP
+          port: 32100
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "control.runtime.kubernetes.dnsNamespace is required" .Values.control.runtime.kubernetes.dnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-runtime-gateway
+  namespace: {{ $runtimeNamespace | quote }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: praxis-runtime-gateway
+  template:
+    metadata:
+      labels:
+        app: praxis-runtime-gateway
+    spec:
+      serviceAccountName: praxis-runtime-gateway
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: {{ $egressBrokerImage | quote }}
+          args:
+            - gateway
+            - --runtime-namespace
+            - {{ $runtimeNamespace | quote }}
+            - --listen
+            - 0.0.0.0:32110
+          ports:
+            - name: http
+              containerPort: 32110
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-runtime-gateway
+  namespace: {{ $runtimeNamespace | quote }}
+spec:
+  selector:
+    app: praxis-runtime-gateway
+  ports:
+    - name: http
+      port: 32110
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-runtime-gateway
+  namespace: {{ $runtimeNamespace | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-runtime-gateway
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
+          podSelector:
+            matchLabels:
+              app: praxis-edge
+      ports:
+        - protocol: TCP
+          port: 32110
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "control.runtime.kubernetes.dnsNamespace is required" .Values.control.runtime.kubernetes.dnsNamespace | quote }}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: praxis-runtime
+      ports:
+        - protocol: TCP
+          port: 3000
+{{- end }}

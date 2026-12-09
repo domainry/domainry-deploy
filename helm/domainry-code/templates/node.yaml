@@ -1,3 +1,4 @@
+{{- if ne .Values.control.runtime.driver "kubernetes" }}
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -103,3 +104,4 @@ spec:
             items:
               - key: {{ required "node.runtimeAdmissionTrustBundle.configMapKey is required" .Values.node.runtimeAdmissionTrustBundle.configMapKey | quote }}
                 path: admission-trust-bundle.json
+{{- end }}
