@@ -232,6 +232,8 @@ services:
       PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
       PRAXIS_SECRET_DEVELOPMENT: "true"
       PRAXIS_SECRET_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_SECRET_DEVELOPMENT_CONTROL_HOST: control
+      PRAXIS_CONTROL_SERVICE_ENDPOINT: http://control:31900
       PRAXIS_SECRET_MANAGEMENT_ALLOWED_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
       PRAXIS_SECRET_WORKLOAD_KEY_ID: ${PRAXIS_SECRET_WORKLOAD_KEY_ID:?set PRAXIS_SECRET_WORKLOAD_KEY_ID}
       PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-secret/workload.key
@@ -249,6 +251,8 @@ services:
       - ${PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-secret/workload.key:ro
       - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
     depends_on:
+      control:
+        condition: service_healthy
       identity:
         condition: service_healthy
     healthcheck:

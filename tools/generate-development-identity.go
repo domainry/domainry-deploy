@@ -192,7 +192,9 @@ func generate(output, tenantID string) error {
 			{Audience: "praxis-llm-usage", Grant: grant{Resource: "usage", Action: "settle"}},
 			{Audience: "praxis-llm-guard", Grant: grant{Resource: "guard_context", Action: "evaluate"}},
 		}},
-		{ApplicationKey: "praxis-secret", Permissions: catalogPermissions()},
+		{ApplicationKey: "praxis-secret", Permissions: append(catalogPermissions(),
+			permission{Audience: "praxis-control", Grant: grant{Resource: "runtime_workspace", Action: "resolve"}},
+		)},
 		{ApplicationKey: "praxis-llm-usage", Permissions: catalogPermissions()},
 		{ApplicationKey: "praxis-llm-guard", Permissions: catalogPermissions()},
 		{ApplicationKey: "praxis-monitoring", Permissions: []permission{

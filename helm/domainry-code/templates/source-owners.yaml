@@ -357,6 +357,8 @@ spec:
               value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
             - name: PRAXIS_SECRET_DEVELOPMENT
               value: "false"
+            - name: PRAXIS_CONTROL_SERVICE_ENDPOINT
+              value: {{ required "control.serviceURL is required" .Values.control.serviceURL | quote }}
             - name: PRAXIS_SECRET_MANAGEMENT_ALLOWED_ORIGINS
               value: {{ required "secret.managementOrigins is required" .Values.secret.managementOrigins | join "," | quote }}
             - name: PRAXIS_SECRET_WORKLOAD_KEY_ID

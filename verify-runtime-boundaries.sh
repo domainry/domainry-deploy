@@ -71,6 +71,9 @@ jq -e '
   and (environment("secret") | .DATABASE_DRIVER == "sqlite")
   and (environment("secret") | .APP_DB_PATH == "/var/lib/praxis-secret/secret.db")
   and ((environment("secret") | has("DATABASE_DSN")) | not)
+  and (environment("secret") | .PRAXIS_SECRET_DEVELOPMENT_CONTROL_HOST == "control")
+  and (environment("secret") | .PRAXIS_CONTROL_SERVICE_ENDPOINT == "http://control:31900")
+  and ((.services.secret.depends_on | keys) == ["control", "identity"])
   and (environment("control") | .DATABASE_DRIVER == "sqlite")
   and (environment("control") | .APP_DB_PATH == "/var/lib/praxis-control/control.db")
   and ((environment("control") | has("DATABASE_DSN")) | not)
@@ -282,6 +285,11 @@ fi
 
 if ! grep -Fq 'Audience: "praxis-control", Grant: grant{Resource: "runtime_workspace", Action: "resolve"}' "$repository/tools/generate-development-identity.go"; then
   echo "Gateway Runtime Workspace permission is missing from generated workload identity" >&2
+  exit 1
+fi
+
+if ! grep -Fq '{ApplicationKey: "praxis-secret", Permissions: append(catalogPermissions(),' "$repository/tools/generate-development-identity.go"; then
+  echo "Secret Runtime Workspace permission is missing from generated workload identity" >&2
   exit 1
 fi
 
