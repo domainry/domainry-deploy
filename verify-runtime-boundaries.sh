@@ -113,6 +113,8 @@ helm template praxis-code "$repository/helm/domainry-code" \
   --set control.runtime.driver=kubernetes \
   --set control.runtime.kubernetes.storageClass=encrypted-rwo \
   --set control.runtime.kubernetes.runtimeClass=gvisor \
+  --set control.runtime.kubernetes.nodeSelectorValue=dedicated \
+  --set control.runtime.kubernetes.tolerationValue=dedicated \
   --set 'control.runtime.kubernetes.egressBrokerImage=ghcr.io/domainry/praxis-node@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
   --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
   --output-dir "$rendered_kubernetes" >/dev/null
@@ -254,12 +256,19 @@ require "$kubernetes_control" 'audience:[[:space:]]+https://kubernetes.default.s
 require "$kubernetes_control" 'PRAXIS_CONTROL_RUNTIME_ACCESS_KEY_FILE'
 require "$kubernetes_control" 'PRAXIS_CONTROL_RUNTIME_IDENTITY_ENDPOINT'
 require "$kubernetes_control" 'PRAXIS_CONTROL_KUBERNETES_GATEWAY_NAMESPACE'
+require "$kubernetes_control" 'PRAXIS_CONTROL_KUBERNETES_RUNTIME_NODE_SELECTOR_KEY'
+require "$kubernetes_control" 'PRAXIS_CONTROL_KUBERNETES_RUNTIME_TOLERATION_KEY'
 require "$kubernetes_control" 'PRAXIS_RUNTIME_GATEWAY_PUBLIC_ORIGIN'
 require "$kubernetes_edge" '@runtimeGateway path /api/runtime/v1/runtimes/\*'
 require "$kubernetes_edge" 'praxis-runtime-gateway\.praxis-runtimes\.svc:32110'
 require "$kubernetes_edge" 'header_up -Authorization'
 require "$kubernetes_edge" 'header_up -Cookie'
 require "$kubernetes_runtime" 'pod-security.kubernetes.io/enforce:[[:space:]]+restricted'
+require "$kubernetes_runtime" 'kind:[[:space:]]+ValidatingAdmissionPolicy'
+require "$kubernetes_runtime" 'failurePolicy:[[:space:]]+Fail'
+require "$kubernetes_runtime" 'validationActions:[[:space:]]+\[Deny\]'
+require "$kubernetes_runtime" 'praxis.io/runtime-namespace:[[:space:]]+"true"'
+require "$kubernetes_runtime" 'Praxis Runtime must use the dedicated tainted Runtime node pool'
 require "$kubernetes_runtime" 'automountServiceAccountToken:[[:space:]]+false'
 require "$kubernetes_runtime" 'resources:[[:space:]]+\["pods/exec"\]'
 require "$kubernetes_runtime" 'resourceNames:[[:space:]]+\["praxis-runtime-egress-policy"\]'

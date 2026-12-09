@@ -1,6 +1,11 @@
 {{- if eq .Values.control.runtime.driver "kubernetes" }}
 {{- $runtimeNamespace := required "control.runtime.kubernetes.namespace is required" .Values.control.runtime.kubernetes.namespace -}}
 {{- $egressBrokerImage := required "control.runtime.kubernetes.egressBrokerImage must be immutable" .Values.control.runtime.kubernetes.egressBrokerImage -}}
+{{- $runtimeClass := required "control.runtime.kubernetes.runtimeClass is required" .Values.control.runtime.kubernetes.runtimeClass -}}
+{{- $nodeSelectorKey := required "control.runtime.kubernetes.nodeSelectorKey is required" .Values.control.runtime.kubernetes.nodeSelectorKey -}}
+{{- $nodeSelectorValue := required "control.runtime.kubernetes.nodeSelectorValue is required" .Values.control.runtime.kubernetes.nodeSelectorValue -}}
+{{- $tolerationKey := required "control.runtime.kubernetes.tolerationKey is required" .Values.control.runtime.kubernetes.tolerationKey -}}
+{{- $tolerationValue := required "control.runtime.kubernetes.tolerationValue is required" .Values.control.runtime.kubernetes.tolerationValue -}}
 {{- if not (regexMatch "^.+@sha256:[a-f0-9]{64}$" $egressBrokerImage) -}}
 {{- fail "control.runtime.kubernetes.egressBrokerImage must use an immutable sha256 digest" -}}
 {{- end }}
@@ -14,8 +19,123 @@ kind: Namespace
 metadata:
   name: {{ $runtimeNamespace | quote }}
   labels:
+    praxis.io/runtime-namespace: "true"
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: {{ required "control.runtime.kubernetes.podSecurityVersion is required" .Values.control.runtime.kubernetes.podSecurityVersion | quote }}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ printf "%s-praxis-runtime" .Release.Name | quote }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "pods/ephemeralcontainers"]
+  validations:
+    - expression: >-
+        request.userInfo.username != {{ printf "system:serviceaccount:%s:praxis-control-runtime-driver" .Release.Namespace | quote }} ||
+        object.spec.serviceAccountName == 'praxis-runtime'
+      message: Praxis Control may only create Runtime Pods with the dedicated Runtime ServiceAccount.
+    - expression: >-
+        !('app.kubernetes.io/name' in object.metadata.labels) ||
+        object.metadata.labels['app.kubernetes.io/name'] != 'praxis-runtime' ||
+        object.spec.serviceAccountName == 'praxis-runtime'
+      message: Praxis Runtime labels may only be used with the dedicated Runtime ServiceAccount.
+    - expression: >-
+        object.spec.serviceAccountName != 'praxis-runtime' ||
+        (object.metadata.labels['app.kubernetes.io/name'] == 'praxis-runtime' &&
+         object.metadata.labels['app.kubernetes.io/managed-by'] == 'praxis-control' &&
+         object.metadata.labels['praxis.io/owner-scope'].matches('^[a-f0-9]{64}$') &&
+         object.metadata.labels['praxis.io/runtime-scope'].matches('^[a-f0-9]{64}$') &&
+         size(object.metadata.ownerReferences) == 0)
+      message: Praxis Runtime identity labels or ownership are invalid.
+    - expression: >-
+        object.spec.serviceAccountName != 'praxis-runtime' ||
+        (has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false &&
+         has(object.spec.enableServiceLinks) && object.spec.enableServiceLinks == false &&
+         !object.spec.hostNetwork && !object.spec.hostPID && !object.spec.hostIPC &&
+         (!has(object.spec.shareProcessNamespace) || object.spec.shareProcessNamespace == false) &&
+         (!has(object.spec.hostAliases) || size(object.spec.hostAliases) == 0) &&
+         has(object.spec.runtimeClassName) && object.spec.runtimeClassName == {{ $runtimeClass | quote }} &&
+         has(object.spec.os) && object.spec.os.name == 'linux' &&
+         size(object.spec.imagePullSecrets) == 0 && size(object.spec.ephemeralContainers) == 0 &&
+         object.spec.priorityClassName == '')
+      message: Praxis Runtime host, service identity, or RuntimeClass isolation is invalid.
+    - expression: >-
+        object.spec.serviceAccountName != 'praxis-runtime' ||
+        (size(object.spec.nodeSelector) == 1 &&
+         object.spec.nodeSelector[{{ $nodeSelectorKey | quote }}] == {{ $nodeSelectorValue | quote }} &&
+         size(object.spec.tolerations) == 1 &&
+         object.spec.tolerations.exists(t,
+           t.key == {{ $tolerationKey | quote }} && t.operator == 'Equal' &&
+           t.value == {{ $tolerationValue | quote }} && t.effect == 'NoSchedule' &&
+           !has(t.tolerationSeconds)))
+      message: Praxis Runtime must use the dedicated tainted Runtime node pool.
+    - expression: >-
+        object.spec.serviceAccountName != 'praxis-runtime' ||
+        (size(object.spec.volumes) == 3 &&
+         object.spec.volumes.exists(v, v.name == 'owner-data' && has(v.persistentVolumeClaim) && !v.persistentVolumeClaim.readOnly && v.persistentVolumeClaim.claimName.matches('^prx-owner-[a-f0-9]{32}$')) &&
+         object.spec.volumes.exists(v, v.name == 'runtime-bootstrap' && has(v.emptyDir) && v.emptyDir.medium == 'Memory') &&
+         object.spec.volumes.exists(v, v.name == 'runtime-tmp' && has(v.emptyDir) && v.emptyDir.medium == 'Memory') &&
+         object.spec.volumes.all(v, has(v.persistentVolumeClaim) || has(v.emptyDir)))
+      message: Praxis Runtime volumes must be one owner PVC and two memory-backed temporary volumes.
+    - expression: >-
+        object.spec.serviceAccountName != 'praxis-runtime' ||
+        (size(object.spec.containers) == 1 && size(object.spec.initContainers) == 1 &&
+         object.spec.containers.all(c,
+           c.image.matches('^.+@sha256:[a-f0-9]{64}$') && has(c.securityContext) &&
+           has(c.securityContext.privileged) && c.securityContext.privileged == false &&
+           has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+           has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+           has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot == true &&
+           has(c.securityContext.runAsUser) && c.securityContext.runAsUser == 10001 &&
+           has(c.securityContext.runAsGroup) && c.securityContext.runAsGroup == 10001 &&
+           has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+           has(c.securityContext.appArmorProfile) && c.securityContext.appArmorProfile.type == 'RuntimeDefault' &&
+           has(c.securityContext.capabilities) && c.securityContext.capabilities.drop.exists(cap, cap == 'ALL') &&
+           size(c.securityContext.capabilities.add) == 0 &&
+           size(c.envFrom) == 0 && size(c.volumeDevices) == 0 &&
+           c.env.all(e, !has(e.valueFrom))) &&
+         object.spec.initContainers.all(c,
+           c.image.matches('^.+@sha256:[a-f0-9]{64}$') && has(c.securityContext) &&
+           has(c.securityContext.privileged) && c.securityContext.privileged == false &&
+           has(c.securityContext.allowPrivilegeEscalation) && c.securityContext.allowPrivilegeEscalation == false &&
+           has(c.securityContext.readOnlyRootFilesystem) && c.securityContext.readOnlyRootFilesystem == true &&
+           has(c.securityContext.runAsNonRoot) && c.securityContext.runAsNonRoot == true &&
+           has(c.securityContext.runAsUser) && c.securityContext.runAsUser == 10001 &&
+           has(c.securityContext.runAsGroup) && c.securityContext.runAsGroup == 10001 &&
+           has(c.securityContext.seccompProfile) && c.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+           has(c.securityContext.appArmorProfile) && c.securityContext.appArmorProfile.type == 'RuntimeDefault' &&
+           has(c.securityContext.capabilities) && c.securityContext.capabilities.drop.exists(cap, cap == 'ALL') &&
+           size(c.securityContext.capabilities.add) == 0 &&
+           size(c.env) == 0 && size(c.envFrom) == 0 && size(c.volumeDevices) == 0))
+      message: Praxis Runtime containers must use immutable images and the restricted security profile.
+    - expression: >-
+        object.spec.serviceAccountName != 'praxis-runtime' ||
+        (has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot) && object.spec.securityContext.runAsNonRoot == true &&
+         has(object.spec.securityContext.runAsUser) && object.spec.securityContext.runAsUser == 10001 &&
+         has(object.spec.securityContext.runAsGroup) && object.spec.securityContext.runAsGroup == 10001 &&
+         has(object.spec.securityContext.fsGroup) && object.spec.securityContext.fsGroup == 10001 &&
+         has(object.spec.securityContext.seccompProfile) && object.spec.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+         object.spec.containers.all(c, size(c.resources.limits) > 0 && size(c.resources.requests) > 0) &&
+         object.spec.initContainers.all(c, size(c.resources.limits) > 0 && size(c.resources.requests) > 0))
+      message: Praxis Runtime Pod security and resource limits are required.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ printf "%s-praxis-runtime" .Release.Name | quote }}
+spec:
+  policyName: {{ printf "%s-praxis-runtime" .Release.Name | quote }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        praxis.io/runtime-namespace: "true"
 ---
 apiVersion: v1
 kind: ServiceAccount

@@ -94,6 +94,10 @@ control:
       namespace: praxis-runtimes
       storageClass: ""
       runtimeClass: ""
+      nodeSelectorKey: praxis.io/runtime-isolation
+      nodeSelectorValue: ""
+      tolerationKey: praxis.io/runtime-isolation
+      tolerationValue: ""
       podSecurityVersion: v1.37
       ephemeralStorageBytes: "2147483648"
       dnsNamespace: kube-system

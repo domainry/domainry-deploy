@@ -106,6 +106,14 @@ spec:
               value: {{ required "control.runtime.kubernetes.storageClass is required" .Values.control.runtime.kubernetes.storageClass | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_CLASS
               value: {{ required "control.runtime.kubernetes.runtimeClass is required" .Values.control.runtime.kubernetes.runtimeClass | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_NODE_SELECTOR_KEY
+              value: {{ required "control.runtime.kubernetes.nodeSelectorKey is required" .Values.control.runtime.kubernetes.nodeSelectorKey | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_NODE_SELECTOR_VALUE
+              value: {{ required "control.runtime.kubernetes.nodeSelectorValue is required" .Values.control.runtime.kubernetes.nodeSelectorValue | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_TOLERATION_KEY
+              value: {{ required "control.runtime.kubernetes.tolerationKey is required" .Values.control.runtime.kubernetes.tolerationKey | quote }}
+            - name: PRAXIS_CONTROL_KUBERNETES_RUNTIME_TOLERATION_VALUE
+              value: {{ required "control.runtime.kubernetes.tolerationValue is required" .Values.control.runtime.kubernetes.tolerationValue | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_POD_SECURITY_VERSION
               value: {{ required "control.runtime.kubernetes.podSecurityVersion is required" .Values.control.runtime.kubernetes.podSecurityVersion | quote }}
             - name: PRAXIS_CONTROL_KUBERNETES_EPHEMERAL_STORAGE_BYTES
