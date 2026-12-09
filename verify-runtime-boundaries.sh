@@ -41,6 +41,8 @@ jq -e '
   and (targets("control") | contains("/run/secrets/praxis-control/node-enrollment.key"))
   and (environment("control") | .PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE == "/run/config/praxis-control/node-connections.json")
   and (targets("control") | contains("/run/config/praxis-control/node-connections.json"))
+  and (environment("control") | .PRAXIS_CONTROL_RUNTIME_CONFIG_FILE == "/run/config/praxis-control/runtime.json")
+  and (targets("control") | contains("/run/config/praxis-control/runtime.json"))
   and (environment("identity") | .APP_ENV == "development")
   and (environment("identity") | .AUTH_DEFAULT_PASSWORD == "Domainry!123")
   and (environment("identity") | .AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED == "false")
@@ -96,7 +98,10 @@ if grep -Eiq -- 'IDENTITY_SERVICE_ACCESS_TOKEN|domainry-(model|usage|secret)-(co
   exit 1
 fi
 
-helm template praxis-code "$repository/helm/domainry-code" --set networkPolicy.enabled=true --output-dir "$rendered" >/dev/null
+helm template praxis-code "$repository/helm/domainry-code" \
+  --set networkPolicy.enabled=true \
+  --set 'control.runtime.imageDigest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+  --output-dir "$rendered" >/dev/null
 
 rendered_file() {
   find "$rendered" -path "*/templates/$1" -type f -print -quit

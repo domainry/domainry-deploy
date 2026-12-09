@@ -1,4 +1,21 @@
 apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: praxis-control-runtime
+data:
+  runtime.json: |
+    {
+      "runtimeImage": {
+        "reference": {{ required "control.runtime.imageReference is required" .Values.control.runtime.imageReference | quote }},
+        "digest": {{ required "control.runtime.imageDigest must be an immutable sha256 digest" .Values.control.runtime.imageDigest | quote }}
+      },
+      "runtimeProfiles": {{ toJson .Values.control.runtime.profiles }},
+      "codingAgents": {{ toJson .Values.control.runtime.codingAgents }},
+      "securityProfileRevision": {{ required "control.runtime.securityProfileRevision is required" .Values.control.runtime.securityProfileRevision | quote }},
+      "networkPolicyRevision": {{ required "control.runtime.networkPolicyRevision is required" .Values.control.runtime.networkPolicyRevision | quote }}
+    }
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: praxis-control
@@ -64,6 +81,8 @@ spec:
               value: /run/secrets/praxis-control/node-enrollment.key
             - name: PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE
               value: /run/config/praxis-control/node-connections.json
+            - name: PRAXIS_CONTROL_RUNTIME_CONFIG_FILE
+              value: /run/config/praxis-control/runtime.json
           ports:
             - name: http
               containerPort: 31900
@@ -81,6 +100,10 @@ spec:
             - name: node-connection-policy
               mountPath: /run/config/praxis-control/node-connections.json
               subPath: {{ required "control.nodeConnectionPolicy.configMapKey is required" .Values.control.nodeConnectionPolicy.configMapKey | quote }}
+              readOnly: true
+            - name: runtime-configuration
+              mountPath: /run/config/praxis-control/runtime.json
+              subPath: runtime.json
               readOnly: true
           readinessProbe:
             httpGet:
@@ -114,6 +137,12 @@ spec:
             items:
               - key: {{ required "control.nodeConnectionPolicy.configMapKey is required" .Values.control.nodeConnectionPolicy.configMapKey | quote }}
                 path: {{ required "control.nodeConnectionPolicy.configMapKey is required" .Values.control.nodeConnectionPolicy.configMapKey | quote }}
+        - name: runtime-configuration
+          configMap:
+            name: praxis-control-runtime
+            items:
+              - key: runtime.json
+                path: runtime.json
 ---
 apiVersion: v1
 kind: Service

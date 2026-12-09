@@ -54,6 +54,22 @@ control:
   nodeConnectionPolicy:
     existingConfigMap: praxis-control-node-connections
     configMapKey: node-connections.json
+  runtime:
+    imageReference: ghcr.io/domainry/praxis-code-runtime:0.1.3
+    imageDigest: ""
+    securityProfileRevision: runtime-security-v1
+    networkPolicyRevision: runtime-network-v1
+    profiles:
+      - executionProfile: standard
+        resources:
+          cpuMillis: 2000
+          memoryBytes: 4294967296
+          volumeBytes: 21474836480
+          pidsLimit: 512
+        idleTimeoutSeconds: 1800
+    codingAgents:
+      - provider: codex-acp
+        modes: [smart_approve]
   workloadIdentity:
     keyID: replace-with-control-workload-key-id
     existingSecret: praxis-control-workload-identity

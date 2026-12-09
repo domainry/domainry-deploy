@@ -233,11 +233,13 @@ services:
       PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-control/workload.key
       PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
       PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE: /run/config/praxis-control/node-connections.json
+      PRAXIS_CONTROL_RUNTIME_CONFIG_FILE: /run/config/praxis-control/runtime.json
     volumes:
       - control-data:/var/lib/praxis-control
       - ${PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-control/workload.key:ro
       - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-control/node-enrollment.key:ro
       - ./control-node-connections.compose.json:/run/config/praxis-control/node-connections.json:ro
+      - ${PRAXIS_CONTROL_RUNTIME_CONFIG_FILE:?set PRAXIS_CONTROL_RUNTIME_CONFIG_FILE}:/run/config/praxis-control/runtime.json:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
