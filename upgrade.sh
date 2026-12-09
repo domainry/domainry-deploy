@@ -11,11 +11,11 @@ manifest_dir="$(cd "$(dirname "${manifest}")" && pwd)"
 command -v jq >/dev/null
 command -v shasum >/dev/null
 jq -e '
-  [.images.identity, .images.control, .images.guard, .images.model, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
+  [.images.identity, .images.control, .images.guard, .images.model, .images.gitBroker, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
   | all(test("@sha256:[0-9a-f]{64}$"))
 ' "${manifest}" >/dev/null
 jq -e '
-  [.sboms.identity, .sboms.control, .sboms.guard, .sboms.model, .sboms.node, .sboms.console, .sboms.relay, .sboms.runtime, .sboms.secret, .sboms.usage] as $sboms
+  [.sboms.identity, .sboms.control, .sboms.guard, .sboms.model, .sboms.gitBroker, .sboms.node, .sboms.console, .sboms.relay, .sboms.runtime, .sboms.secret, .sboms.usage] as $sboms
   | all($sboms[]; .file | test("^[A-Za-z0-9._-]+[.]cdx[.]json$"))
   and all($sboms[]; .sha256 | test("^[0-9a-f]{64}$"))
 ' "${manifest}" >/dev/null
@@ -35,6 +35,7 @@ identity_image="$(jq -r '.images.identity' "${manifest}")"
 control_image="$(jq -r '.images.control' "${manifest}")"
 guard_image="$(jq -r '.images.guard' "${manifest}")"
 model_image="$(jq -r '.images.model' "${manifest}")"
+git_broker_image="$(jq -r '.images.gitBroker' "${manifest}")"
 node_image="$(jq -r '.images.node' "${manifest}")"
 console_image="$(jq -r '.images.console' "${manifest}")"
 relay_image="$(jq -r '.images.relay' "${manifest}")"
@@ -54,6 +55,7 @@ case "${mode}" in
       "PRAXIS_CONTROL_IMAGE=" + .images.control,
       "PRAXIS_LLM_GUARD_IMAGE=" + .images.guard,
       "PRAXIS_LLM_GATEWAY_IMAGE=" + .images.model,
+      "PRAXIS_GIT_BROKER_IMAGE=" + .images.gitBroker,
       "PRAXIS_NODE_IMAGE=" + .images.node,
       "PRAXIS_CONSOLE_IMAGE=" + .images.console,
       "PRAXIS_RELAY_IMAGE=" + .images.relay,
@@ -66,6 +68,7 @@ case "${mode}" in
     docker pull "${control_image}"
     docker pull "${guard_image}"
     docker pull "${model_image}"
+    docker pull "${git_broker_image}"
     docker pull "${node_image}"
     docker pull "${console_image}"
     docker pull "${relay_image}"
@@ -94,6 +97,7 @@ case "${mode}" in
       --set-string "control.image=${control_image}" \
       --set-string "guard.image=${guard_image}" \
       --set-string "model.image=${model_image}" \
+      --set-string "gitBroker.image=${git_broker_image}" \
       --set-string "node.image=${node_image}" \
       --set-string "node.runtimeEgress.brokerImage=${node_image}" \
       --set-string "console.image=${console_image}" \

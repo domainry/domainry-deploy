@@ -16,6 +16,7 @@ data:
       },
       "runtimeProfiles": {{ toJson .Values.control.runtime.profiles }},
       "codingAgents": {{ toJson .Values.control.runtime.codingAgents }},
+      "gitBrokerOrigin": {{ required "control.runtime.gitBrokerOrigin is required" .Values.control.runtime.gitBrokerOrigin | quote }},
       "securityProfileRevision": {{ required "control.runtime.securityProfileRevision is required" .Values.control.runtime.securityProfileRevision | quote }},
       "networkPolicyRevision": {{ required "control.runtime.networkPolicyRevision is required" .Values.control.runtime.networkPolicyRevision | quote }}
     }

@@ -36,6 +36,17 @@
     reverse_proxy control:31900
   }
 
+  @gitBroker path /api/git/v1/*
+  handle @gitBroker {
+    reverse_proxy git-broker:31950 {
+      header_up -Cookie
+      header_up -Forwarded
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+    }
+  }
+
   handle {
     reverse_proxy console:31800
   }

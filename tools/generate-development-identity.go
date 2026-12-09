@@ -192,8 +192,13 @@ func generate(output, tenantID string) error {
 			{Audience: "praxis-llm-usage", Grant: grant{Resource: "usage", Action: "settle"}},
 			{Audience: "praxis-llm-guard", Grant: grant{Resource: "guard_context", Action: "evaluate"}},
 		}},
+		{ApplicationKey: "praxis-git-broker", Permissions: []permission{
+			{Audience: "praxis-control", Grant: grant{Resource: "repository", Action: "resolve"}},
+			{Audience: "praxis-secret", Grant: grant{Resource: "secret_value", Action: "use"}},
+		}},
 		{ApplicationKey: "praxis-secret", Permissions: append(catalogPermissions(),
 			permission{Audience: "praxis-control", Grant: grant{Resource: "runtime_workspace", Action: "resolve"}},
+			permission{Audience: "praxis-control", Grant: grant{Resource: "repository", Action: "resolve"}},
 		)},
 		{ApplicationKey: "praxis-llm-usage", Permissions: catalogPermissions()},
 		{ApplicationKey: "praxis-llm-guard", Permissions: catalogPermissions()},
@@ -203,17 +208,20 @@ func generate(output, tenantID string) error {
 	}
 	document := workloadDocument{Workloads: make([]workload, 0, len(specs))}
 	environment := map[string]string{
-		"PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE":    controlCommandSigningKeyPath,
-		"PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID":      controlCommandKeyID,
-		"PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE":   controlCommandTrustBundlePath,
-		"PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS":  "http://localhost:31800,http://127.0.0.1:31800",
-		"PRAXIS_IDENTITY_RUNTIME_ISSUER":             "http://localhost:31810/runtime",
-		"PRAXIS_IDENTITY_SIGNING_KEY_FILE":           filepath.Join(abs, "runtime-signing-key"),
-		"PRAXIS_IDENTITY_TRUST_BUNDLE_FILE":          filepath.Join(abs, "identity-jwks.json"),
-		"PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE":     filepath.Join(abs, "service-workloads.json"),
-		"PRAXIS_LLM_GUARD_SIGNING_KEY_FILE":          guardAdmissionSigningKeyPath,
-		"PRAXIS_NODE_ENROLLMENT_KEY_FILE":            filepath.Join(abs, "node-enrollment-key"),
-		"PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE": guardAdmissionTrustBundlePath,
+		"PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE":         controlCommandSigningKeyPath,
+		"PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID":           controlCommandKeyID,
+		"PRAXIS_CONTROL_COMMAND_TRUST_BUNDLE_FILE":        controlCommandTrustBundlePath,
+		"PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS":       "http://localhost:31800,http://127.0.0.1:31800",
+		"PRAXIS_IDENTITY_RUNTIME_ISSUER":                  "http://localhost:31810/runtime",
+		"PRAXIS_IDENTITY_RUNTIME_PUBLIC_ORIGIN":           "http://praxis-identity:31810",
+		"PRAXIS_IDENTITY_RUNTIME_DEVELOPMENT_PUBLIC_HOST": "praxis-identity",
+		"PRAXIS_RUNTIME_AUDIENCE_TOKEN_TTL":               "15m",
+		"PRAXIS_IDENTITY_SIGNING_KEY_FILE":                filepath.Join(abs, "runtime-signing-key"),
+		"PRAXIS_IDENTITY_TRUST_BUNDLE_FILE":               filepath.Join(abs, "identity-jwks.json"),
+		"PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE":          filepath.Join(abs, "service-workloads.json"),
+		"PRAXIS_LLM_GUARD_SIGNING_KEY_FILE":               guardAdmissionSigningKeyPath,
+		"PRAXIS_NODE_ENROLLMENT_KEY_FILE":                 filepath.Join(abs, "node-enrollment-key"),
+		"PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE":      guardAdmissionTrustBundlePath,
 	}
 	for _, spec := range specs {
 		publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
@@ -293,6 +301,8 @@ func workloadEnvironmentPrefix(applicationKey string) string {
 		return "PRAXIS_CONTROL"
 	case "praxis-llm-gateway":
 		return "PRAXIS_LLM_GATEWAY"
+	case "praxis-git-broker":
+		return "PRAXIS_GIT_BROKER"
 	case "praxis-secret":
 		return "PRAXIS_SECRET"
 	case "praxis-llm-usage":

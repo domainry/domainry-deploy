@@ -28,7 +28,7 @@ test -f "$temporary/release-manifest.json"
 test -f "$temporary/versions.env"
 test -f "$temporary/images.tar"
 jq -e '
-  [.images.identity, .images.control, .images.guard, .images.model, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
+  [.images.identity, .images.control, .images.guard, .images.model, .images.gitBroker, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
   | all(test("@sha256:[0-9a-f]{64}$"))
 ' "$temporary/release-manifest.json" >/dev/null
 for sbom in $(jq -r '.sboms[] | .file' "$temporary/release-manifest.json"); do

@@ -3,7 +3,7 @@ variable "VERSION" {
 }
 
 group "default" {
-  targets = ["identity", "control", "guard", "model", "node", "console", "relay", "runtime", "secret", "usage"]
+  targets = ["identity", "control", "guard", "model", "git-broker", "node", "console", "relay", "runtime", "secret", "usage"]
 }
 
 target "identity" {
@@ -28,6 +28,12 @@ target "model" {
   context = "../praxis-llm-gateway"
   dockerfile = "Containerfile"
   tags = ["ghcr.io/domainry/praxis-llm-gateway:${VERSION}"]
+}
+
+target "git-broker" {
+  context = "../praxis-git-broker"
+  dockerfile = "deploy/Containerfile"
+  tags = ["ghcr.io/domainry/praxis-git-broker:${VERSION}"]
 }
 
 target "node" {

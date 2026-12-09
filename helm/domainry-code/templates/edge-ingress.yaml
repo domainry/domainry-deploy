@@ -60,6 +60,17 @@ data:
         }
       }
 
+      @gitBroker path /api/git/v1/*
+      handle @gitBroker {
+        reverse_proxy praxis-git-broker:31950 {
+          header_up -Cookie
+          header_up -Forwarded
+          header_up -X-Forwarded-For
+          header_up -X-Forwarded-Host
+          header_up -X-Forwarded-Proto
+        }
+      }
+
       {{- if eq .Values.control.runtime.driver "kubernetes" }}
       @runtimeGateway path /api/runtime/v1/runtimes/*
       handle @runtimeGateway {

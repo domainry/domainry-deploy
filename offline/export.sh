@@ -28,6 +28,7 @@ jq -r '
   "PRAXIS_CONTROL_IMAGE=" + .images.control,
   "PRAXIS_LLM_GUARD_IMAGE=" + .images.guard,
   "PRAXIS_LLM_GATEWAY_IMAGE=" + .images.model,
+  "PRAXIS_GIT_BROKER_IMAGE=" + .images.gitBroker,
   "PRAXIS_NODE_IMAGE=" + .images.node,
   "PRAXIS_CONSOLE_IMAGE=" + .images.console,
   "PRAXIS_RELAY_IMAGE=" + .images.relay,
@@ -37,7 +38,7 @@ jq -r '
 ' "$manifest" > "$temporary/versions.env"
 
 set --
-for image in $(jq -r '.images.identity, .images.control, .images.guard, .images.model, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage' "$manifest"); do
+for image in $(jq -r '.images.identity, .images.control, .images.guard, .images.model, .images.gitBroker, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage' "$manifest"); do
   docker pull "$image"
   set -- "$@" "$image"
 done

@@ -24,6 +24,8 @@ services:
         condition: service_healthy
       secret:
         condition: service_healthy
+      git-broker:
+        condition: service_healthy
       control:
         condition: service_healthy
       console:
@@ -58,6 +60,9 @@ services:
       PRAXIS_IDENTITY_INITIAL_ADMIN_LOGIN: admin@example.com
       PRAXIS_IDENTITY_INITIAL_ADMIN_NAME: Administrator
       PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_RUNTIME_PUBLIC_ORIGIN: http://praxis-identity:31810
+      PRAXIS_IDENTITY_RUNTIME_DEVELOPMENT_PUBLIC_HOST: praxis-identity
+      PRAXIS_RUNTIME_AUDIENCE_TOKEN_TTL: 15m
       PRAXIS_RUNTIME_SIGNING_KEY_FILE: /run/secrets/praxis-identity/runtime-signing-key
       PRAXIS_SERVICE_WORKLOADS_FILE: /run/config/praxis-identity/service-workloads.json
       PRAXIS_IDENTITY_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
@@ -182,6 +187,44 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31940/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
+  git-broker:
+    container_name: praxis-git-broker-development
+    image: ${PRAXIS_GIT_BROKER_IMAGE:?set PRAXIS_GIT_BROKER_IMAGE}
+    restart: unless-stopped
+    environment:
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-git-broker/broker.db
+      IDENTITY_ENDPOINT: http://identity:31810
+      PRAXIS_GIT_BROKER_DEVELOPMENT: "true"
+      PRAXIS_GIT_BROKER_DEVELOPMENT_PUBLIC_HOST: praxis-git-broker
+      PRAXIS_GIT_BROKER_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_GIT_BROKER_DEVELOPMENT_CONTROL_HOST: control
+      PRAXIS_GIT_BROKER_DEVELOPMENT_SECRET_HOST: secret
+      PRAXIS_GIT_BROKER_WORKLOAD_KEY_ID: ${PRAXIS_GIT_BROKER_WORKLOAD_KEY_ID:?set PRAXIS_GIT_BROKER_WORKLOAD_KEY_ID}
+      PRAXIS_GIT_BROKER_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-git-broker/workload.key
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+      PRAXIS_CONTROL_SERVICE_ENDPOINT: http://control:31900
+      PRAXIS_SECRET_ENDPOINT: http://secret:31942
+      PRAXIS_GIT_BROKER_PUBLIC_ORIGIN: http://praxis-git-broker:31950
+      PRAXIS_GIT_BROKER_BIND_HOST: 0.0.0.0
+    volumes:
+      - git-broker-data:/var/lib/praxis-git-broker
+      - ${PRAXIS_GIT_BROKER_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_GIT_BROKER_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-git-broker/workload.key:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
+    depends_on:
+      identity:
+        condition: service_healthy
+      control:
+        condition: service_healthy
+      secret:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31950/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
@@ -393,6 +436,8 @@ services:
       - "api.openai.com"
       - "--runtime-development-gateway-container"
       - "praxis-model-development"
+      - "--runtime-development-git-broker-container"
+      - "praxis-git-broker-development"
     restart: unless-stopped
     environment:
       PRAXIS_WORKSPACE_VOLUME_DRIVER: ${PRAXIS_WORKSPACE_VOLUME_DRIVER:-}
@@ -402,6 +447,8 @@ services:
       control:
         condition: service_healthy
       model:
+        condition: service_healthy
+      git-broker:
         condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -421,6 +468,7 @@ volumes:
   console-data:
   usage-data:
   secret-data:
+  git-broker-data:
 
 networks:
   edge:

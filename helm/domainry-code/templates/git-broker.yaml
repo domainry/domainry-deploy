@@ -1,0 +1,135 @@
+{{- if eq .Values.gitBroker.database.driver "sqlite" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: praxis-git-broker
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ required "gitBroker.storage is required" .Values.gitBroker.storage | quote }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-git-broker
+spec:
+  replicas: {{ .Values.gitBroker.replicas }}
+  selector:
+    matchLabels:
+      app: praxis-git-broker
+  template:
+    metadata:
+      labels:
+        app: praxis-git-broker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: git-broker
+          image: {{ required "gitBroker.image is required" .Values.gitBroker.image | quote }}
+          env:
+            - name: DATABASE_DRIVER
+              value: {{ required "gitBroker.database.driver is required" .Values.gitBroker.database.driver | quote }}
+            {{- if eq .Values.gitBroker.database.driver "sqlite" }}
+            - name: APP_DB_PATH
+              value: /var/lib/praxis-git-broker/broker.db
+            {{- else }}
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "gitBroker.database.dsn.existingSecret is required" .Values.gitBroker.database.dsn.existingSecret | quote }}
+                  key: {{ required "gitBroker.database.dsn.secretKey is required" .Values.gitBroker.database.dsn.secretKey | quote }}
+            {{- with .Values.gitBroker.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: PRAXIS_GIT_BROKER_DEVELOPMENT
+              value: "false"
+            - name: PRAXIS_GIT_BROKER_WORKLOAD_KEY_ID
+              value: {{ required "gitBroker.workloadIdentity.keyID is required" .Values.gitBroker.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_GIT_BROKER_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-git-broker/workload.key
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
+            - name: PRAXIS_CONTROL_SERVICE_ENDPOINT
+              value: {{ required "control.serviceURL is required" .Values.control.serviceURL | quote }}
+            - name: PRAXIS_SECRET_ENDPOINT
+              value: {{ required "secret.publicURL is required" .Values.secret.publicURL | quote }}
+            - name: PRAXIS_GIT_BROKER_PUBLIC_ORIGIN
+              value: {{ required "gitBroker.publicURL is required" .Values.gitBroker.publicURL | quote }}
+            - name: PRAXIS_GIT_BROKER_ALLOWED_PRIVATE_HOSTS
+              value: {{ .Values.gitBroker.allowedPrivateHosts | join "," | quote }}
+            - name: PRAXIS_GIT_BROKER_BIND_HOST
+              value: 0.0.0.0
+          ports:
+            - name: http
+              containerPort: 31950
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            {{- if eq .Values.gitBroker.database.driver "sqlite" }}
+            - name: data
+              mountPath: /var/lib/praxis-git-broker
+            {{- end }}
+            - name: workload-identity
+              mountPath: /run/secrets/praxis-git-broker/workload.key
+              subPath: private-key
+              readOnly: true
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
+              readOnly: true
+      volumes:
+        {{- if eq .Values.gitBroker.database.driver "sqlite" }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: praxis-git-broker
+        {{- end }}
+        - name: workload-identity
+          secret:
+            secretName: {{ required "gitBroker.workloadIdentity.existingSecret is required" .Values.gitBroker.workloadIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "gitBroker.workloadIdentity.privateKeyKey is required" .Values.gitBroker.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: identity-trust-bundle
+          configMap:
+            name: praxis-identity-trust-bundle
+            items:
+              - key: identity-jwks.json
+                path: identity-jwks.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-git-broker
+spec:
+  selector:
+    app: praxis-git-broker
+  ports:
+    - name: http
+      port: 31950
+      targetPort: http

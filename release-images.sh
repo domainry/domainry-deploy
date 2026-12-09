@@ -23,6 +23,7 @@ identity_ref="${release_registry}/praxis-identity:${release_version}"
 control_ref="${release_registry}/praxis-control:${release_version}"
 guard_ref="${release_registry}/praxis-llm-guard:${release_version}"
 model_ref="${release_registry}/praxis-llm-gateway:${release_version}"
+git_broker_ref="${release_registry}/praxis-git-broker:${release_version}"
 node_ref="${release_registry}/praxis-node:${release_version}"
 console_ref="${release_registry}/praxis-console:${release_version}"
 relay_ref="${release_registry}/praxis-relay:${release_version}"
@@ -37,6 +38,7 @@ VERSION="${release_version}" docker buildx bake \
   --set "control.tags=${control_ref}" \
   --set "guard.tags=${guard_ref}" \
   --set "model.tags=${model_ref}" \
+  --set "git-broker.tags=${git_broker_ref}" \
   --set "node.tags=${node_ref}" \
   --set "console.tags=${console_ref}" \
   --set "relay.tags=${relay_ref}" \
@@ -57,6 +59,7 @@ scan_image praxis-identity "${identity_ref}"
 scan_image praxis-control "${control_ref}"
 scan_image praxis-llm-guard "${guard_ref}"
 scan_image praxis-llm-gateway "${model_ref}"
+scan_image praxis-git-broker "${git_broker_ref}"
 scan_image praxis-node "${node_ref}"
 scan_image praxis-console "${console_ref}"
 scan_image praxis-relay "${relay_ref}"
@@ -68,6 +71,7 @@ docker push "${identity_ref}"
 docker push "${control_ref}"
 docker push "${guard_ref}"
 docker push "${model_ref}"
+docker push "${git_broker_ref}"
 docker push "${node_ref}"
 docker push "${console_ref}"
 docker push "${relay_ref}"
@@ -90,6 +94,7 @@ identity_digest="$(image_digest "${identity_ref}")"
 control_digest="$(image_digest "${control_ref}")"
 guard_digest="$(image_digest "${guard_ref}")"
 model_digest="$(image_digest "${model_ref}")"
+git_broker_digest="$(image_digest "${git_broker_ref}")"
 node_digest="$(image_digest "${node_ref}")"
 console_digest="$(image_digest "${console_ref}")"
 relay_digest="$(image_digest "${relay_ref}")"
@@ -100,6 +105,7 @@ identity_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-identity-${relea
 control_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-control-${release_version}.cdx.json" | awk '{print $1}')"
 guard_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-llm-guard-${release_version}.cdx.json" | awk '{print $1}')"
 model_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-llm-gateway-${release_version}.cdx.json" | awk '{print $1}')"
+git_broker_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-git-broker-${release_version}.cdx.json" | awk '{print $1}')"
 node_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-node-${release_version}.cdx.json" | awk '{print $1}')"
 console_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-console-${release_version}.cdx.json" | awk '{print $1}')"
 relay_sbom_sha256="$(shasum -a 256 "${release_output}/praxis-relay-${release_version}.cdx.json" | awk '{print $1}')"
@@ -116,6 +122,7 @@ jq -n \
   --arg control "${control_ref}@${control_digest}" \
   --arg guard "${guard_ref}@${guard_digest}" \
   --arg model "${model_ref}@${model_digest}" \
+  --arg gitBroker "${git_broker_ref}@${git_broker_digest}" \
   --arg node "${node_ref}@${node_digest}" \
   --arg console "${console_ref}@${console_digest}" \
   --arg relay "${relay_ref}@${relay_digest}" \
@@ -130,6 +137,8 @@ jq -n \
   --arg guardSbomSha256 "${guard_sbom_sha256}" \
   --arg modelSbom "praxis-llm-gateway-${release_version}.cdx.json" \
   --arg modelSbomSha256 "${model_sbom_sha256}" \
+  --arg gitBrokerSbom "praxis-git-broker-${release_version}.cdx.json" \
+  --arg gitBrokerSbomSha256 "${git_broker_sbom_sha256}" \
   --arg nodeSbom "praxis-node-${release_version}.cdx.json" \
   --arg nodeSbomSha256 "${node_sbom_sha256}" \
   --arg consoleSbom "praxis-console-${release_version}.cdx.json" \
@@ -145,12 +154,13 @@ jq -n \
   '{
     version: $version,
     protocolVersion: $protocolVersion,
-    images: {identity: $identity, control: $control, guard: $guard, model: $model, node: $node, console: $console, relay: $relay, runtime: $runtime, secret: $secret, usage: $usage},
+    images: {identity: $identity, control: $control, guard: $guard, model: $model, gitBroker: $gitBroker, node: $node, console: $console, relay: $relay, runtime: $runtime, secret: $secret, usage: $usage},
     sboms: {
       identity: {file: $identitySbom, sha256: $identitySbomSha256},
       control: {file: $controlSbom, sha256: $controlSbomSha256},
       guard: {file: $guardSbom, sha256: $guardSbomSha256},
       model: {file: $modelSbom, sha256: $modelSbomSha256},
+      gitBroker: {file: $gitBrokerSbom, sha256: $gitBrokerSbomSha256},
       node: {file: $nodeSbom, sha256: $nodeSbomSha256},
       console: {file: $consoleSbom, sha256: $consoleSbomSha256},
       relay: {file: $relaySbom, sha256: $relaySbomSha256},
@@ -158,7 +168,7 @@ jq -n \
       secret: {file: $secretSbom, sha256: $secretSbomSha256},
       usage: {file: $usageSbom, sha256: $usageSbomSha256}
     },
-    runtime: {workspacePath: "/workspace", servicePort: 3000, uid: 10001, gid: 10001}
+    runtime: {workspacePath: "/workspaces", servicePort: 3000, uid: 10001, gid: 10001}
   }' > "${temporary_manifest}"
 mv "${temporary_manifest}" "${manifest}"
 echo "Published one release set: ${manifest}"

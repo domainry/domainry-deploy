@@ -21,12 +21,13 @@ jq -e '
   and (command("node") | contains("--runtime-admission-trust-bundle-file\n/run/config/praxis-llm-guard/admission-trust-bundle.json"))
   and (command("node") | contains("--control-command-trust-bundle-file\n/run/config/praxis-control/command-trust-bundle.json"))
   and (command("node") | contains("--runtime-development-gateway-container\npraxis-model-development"))
+  and (command("node") | contains("--runtime-development-git-broker-container\npraxis-git-broker-development"))
   and (command("node") | contains("--runtime-egress-broker-image"))
   and (command("node") | contains("--runtime-egress-destination\napi.openai.com"))
   and (targets("node") | contains("/run/config/praxis-llm-guard/admission-trust-bundle.json"))
   and (targets("node") | contains("/run/config/praxis-control/command-trust-bundle.json"))
   and (command("node") | contains("--node-id\nnode-docker-local"))
-  and ((.services.node.depends_on | keys) == ["control", "model"])
+  and ((.services.node.depends_on | keys) == ["control", "git-broker", "model"])
   and ((command("control") | test("runtime-conversation|relay-public|relay-node"; "i")) | not)
   and ((targets("control") | test("runtime-conversation"; "i")) | not)
   and ((.services.control.depends_on | keys) == ["guard", "identity"])
@@ -56,6 +57,9 @@ jq -e '
   and (environment("identity") | .AUTH_DEFAULT_PASSWORD == "Domainry!123")
   and (environment("identity") | .AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED == "false")
   and (environment("identity") | .PRAXIS_RUNTIME_SIGNING_KEY_FILE == "/run/secrets/praxis-identity/runtime-signing-key")
+  and (environment("identity") | .PRAXIS_IDENTITY_RUNTIME_PUBLIC_ORIGIN == "http://praxis-identity:31810")
+  and (environment("identity") | .PRAXIS_IDENTITY_RUNTIME_DEVELOPMENT_PUBLIC_HOST == "praxis-identity")
+  and (environment("identity") | .PRAXIS_RUNTIME_AUDIENCE_TOKEN_TTL == "15m")
   and (environment("identity") | .PRAXIS_SERVICE_WORKLOADS_FILE == "/run/config/praxis-identity/service-workloads.json")
   and (environment("guard") | .DATABASE_DRIVER == "sqlite")
   and (environment("guard") | .APP_DB_PATH == "/var/lib/praxis-llm-guard/guard.db")
@@ -102,6 +106,15 @@ jq -e '
   and (environment("model") | .PRAXIS_CONTROL_SERVICE_ENDPOINT == "http://control:31900")
   and (environment("model") | .PRAXIS_LLM_GUARD_ENDPOINT == "http://guard:31930")
   and ((.services.model.depends_on | keys) == ["control", "guard", "identity", "secret", "usage"])
+  and (environment("git-broker") | .DATABASE_DRIVER == "sqlite")
+  and (environment("git-broker") | .APP_DB_PATH == "/var/lib/praxis-git-broker/broker.db")
+  and ((environment("git-broker") | has("DATABASE_DSN")) | not)
+  and (environment("git-broker") | .PRAXIS_GIT_BROKER_DEVELOPMENT == "true")
+  and (environment("git-broker") | .PRAXIS_GIT_BROKER_DEVELOPMENT_PUBLIC_HOST == "praxis-git-broker")
+  and (environment("git-broker") | .PRAXIS_GIT_BROKER_PUBLIC_ORIGIN == "http://praxis-git-broker:31950")
+  and (environment("git-broker") | .PRAXIS_CONTROL_SERVICE_ENDPOINT == "http://control:31900")
+  and (environment("git-broker") | .PRAXIS_SECRET_ENDPOINT == "http://secret:31942")
+  and ((.services["git-broker"].depends_on | keys) == ["control", "identity", "secret"])
   and (environment("usage") | has("PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID"))
   and (environment("secret") | has("PRAXIS_SECRET_WORKLOAD_KEY_ID"))
 ' "$document" >/dev/null
@@ -172,6 +185,7 @@ control=$(rendered_file control.yaml)
 relay=$(rendered_file relay.yaml)
 console=$(rendered_file console.yaml)
 source_owners=$(rendered_file source-owners.yaml)
+git_broker=$(rendered_file git-broker.yaml)
 guard=$(rendered_file guard.yaml)
 network_policy=$(rendered_file network-policy.yaml)
 kubernetes_control=$(kubernetes_rendered_file control.yaml)
@@ -179,7 +193,7 @@ kubernetes_edge=$(kubernetes_rendered_file edge-ingress.yaml)
 kubernetes_runtime=$(kubernetes_rendered_file runtime-infrastructure.yaml)
 kubernetes_network_policy=$(kubernetes_rendered_file network-policy.yaml)
 
-for file in "$node" "$identity" "$control" "$relay" "$console" "$source_owners" "$guard" "$network_policy"; do
+for file in "$node" "$identity" "$control" "$relay" "$console" "$source_owners" "$git_broker" "$guard" "$network_policy"; do
   test -n "$file"
 done
 for file in "$kubernetes_control" "$kubernetes_edge" "$kubernetes_runtime" "$kubernetes_network_policy"; do
@@ -218,6 +232,8 @@ require "$identity" 'AUTH_JWT_SECRET_FILE'
 require "$identity" 'IDENTITY_DATA_SECRET_KEY_FILE'
 require "$identity" 'IDENTITY_OPERATIONS_ACCESS_TOKEN_FILE'
 require "$identity" 'PRAXIS_RUNTIME_SIGNING_KEY_FILE'
+require "$identity" 'PRAXIS_IDENTITY_RUNTIME_PUBLIC_ORIGIN'
+require "$identity" 'PRAXIS_RUNTIME_AUDIENCE_TOKEN_TTL'
 require "$identity" 'PRAXIS_SERVICE_WORKLOADS_FILE'
 require "$identity" 'medium:[[:space:]]+Memory'
 require "$identity" 'runAsUser:[[:space:]]+10007'
@@ -270,9 +286,59 @@ require "$source_owners" '/var/lib/praxis-llm-gateway/gateway.db'
 require "$source_owners" '/var/lib/praxis-llm-usage/usage.db'
 require "$source_owners" '/var/lib/praxis-secret/secret.db'
 reject "$source_owners" 'PRAXIS_LLM_(GATEWAY|USAGE)_DATABASE_(DRIVER|DSN|SCHEMA|PATH)'
+require "$git_broker" 'DATABASE_DRIVER'
+require "$git_broker" '/var/lib/praxis-git-broker/broker.db'
+require "$git_broker" 'PRAXIS_GIT_BROKER_WORKLOAD_KEY_ID'
+require "$git_broker" 'PRAXIS_GIT_BROKER_WORKLOAD_PRIVATE_KEY_FILE'
+require "$git_broker" 'PRAXIS_IDENTITY_RUNTIME_ISSUER'
+require "$git_broker" 'PRAXIS_IDENTITY_TRUST_BUNDLE_FILE'
+require "$git_broker" 'PRAXIS_CONTROL_SERVICE_ENDPOINT'
+require "$git_broker" 'PRAXIS_SECRET_ENDPOINT'
+require "$git_broker" 'PRAXIS_GIT_BROKER_PUBLIC_ORIGIN'
+require "$git_broker" 'PRAXIS_GIT_BROKER_ALLOWED_PRIVATE_HOSTS'
+require "$git_broker" 'automountServiceAccountToken:[[:space:]]+false'
+require "$git_broker" 'readOnlyRootFilesystem:[[:space:]]+true'
+require "$git_broker" 'drop:[[:space:]]+\["ALL"\]'
+reject "$git_broker" 'PRAXIS_GIT_BROKER_DEVELOPMENT_PUBLIC_HOST|IDENTITY_SERVICE_ACCESS_TOKEN|serviceAccountName:'
 require "$guard" 'DATABASE_DRIVER'
 require "$guard" 'APP_DB_PATH'
 reject "$guard" 'DATABASE_DSN'
+
+if ! awk '
+  /name: praxis-git-broker/ { broker = 1 }
+  broker && /^---$/ { exit }
+  broker { print }
+' "$kubernetes_network_policy" | grep -Fq 'app: praxis-edge'; then
+  echo "Git Broker ingress is not restricted to the HTTPS Edge" >&2
+  exit 1
+fi
+
+if awk '
+  /name: praxis-git-broker/ { broker = 1 }
+  broker && /^---$/ { exit }
+  broker { print }
+' "$kubernetes_network_policy" | grep -Eq 'app: praxis-(node|runtime|control|secret|llm-gateway)'; then
+  echo "Git Broker NetworkPolicy permits a direct service bypass" >&2
+  exit 1
+fi
+
+if awk '
+  /name: praxis-control/ { control = 1 }
+  control && /^---$/ { exit }
+  control { print }
+' "$kubernetes_network_policy" | grep -Fq 'app: praxis-git-broker'; then
+  echo "Git Broker bypasses the HTTPS Edge in the Control NetworkPolicy" >&2
+  exit 1
+fi
+
+if awk '
+  /name: praxis-secret/ { secret = 1 }
+  secret && /^---$/ { exit }
+  secret { print }
+' "$kubernetes_network_policy" | grep -Fq 'app: praxis-git-broker'; then
+  echo "Git Broker bypasses the HTTPS Edge in the Secret NetworkPolicy" >&2
+  exit 1
+fi
 
 if awk '
   /name: praxis-control/ { control = 1 }
@@ -307,6 +373,8 @@ require "$kubernetes_edge" 'praxis-runtime-gateway\.praxis-runtimes\.svc:32110'
 require "$kubernetes_edge" 'header_up -Authorization'
 require "$kubernetes_edge" 'header_up -Cookie'
 require "$kubernetes_edge" '@controlService path /api/control-service/v1/\*'
+require "$kubernetes_edge" '@gitBroker path /api/git/v1/\*'
+require "$kubernetes_edge" 'praxis-git-broker:31950'
 require "$kubernetes_edge" 'header_up -X-Forwarded-For'
 require "$kubernetes_runtime" 'pod-security.kubernetes.io/enforce:[[:space:]]+restricted'
 require "$kubernetes_runtime" 'kind:[[:space:]]+ValidatingAdmissionPolicy'

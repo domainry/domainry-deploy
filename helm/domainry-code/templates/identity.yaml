@@ -126,6 +126,10 @@ spec:
               value: {{ required "identity.initialTenant.adminName is required" .Values.identity.initialTenant.adminName | quote }}
             - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
               value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_RUNTIME_PUBLIC_ORIGIN
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: PRAXIS_RUNTIME_AUDIENCE_TOKEN_TTL
+              value: {{ required "identity.runtimeAudienceTokenTTL is required" .Values.identity.runtimeAudienceTokenTTL | quote }}
             - name: PRAXIS_RUNTIME_SIGNING_KEY_FILE
               value: /run/secrets/praxis-identity/runtime-signing-key
             - name: PRAXIS_SERVICE_WORKLOADS_FILE

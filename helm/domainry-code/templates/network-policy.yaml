@@ -56,6 +56,13 @@ spec:
       ports:
         - protocol: TCP
           port: 31942
+    - to:
+        - podSelector:
+            matchLabels:
+              app: praxis-git-broker
+      ports:
+        - protocol: TCP
+          port: 31950
     {{- if eq .Values.control.runtime.driver "kubernetes" }}
     - to:
         - namespaceSelector:
@@ -109,6 +116,9 @@ spec:
         - podSelector:
             matchLabels:
               app: praxis-secret
+        - podSelector:
+            matchLabels:
+              app: praxis-git-broker
         - podSelector:
             matchLabels:
               app: praxis-edge
@@ -249,6 +259,29 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: praxis-git-broker
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-git-broker
+  policyTypes:
+    - Ingress
+  {{- if .Values.edge.enabled }}
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: praxis-edge
+      ports:
+        - protocol: TCP
+          port: 31950
+  {{- else }}
+  ingress: []
+  {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: praxis-secret
 spec:
   podSelector:
@@ -256,7 +289,6 @@ spec:
       app: praxis-secret
   policyTypes:
     - Ingress
-  {{- if or .Values.edge.enabled .Values.networkPolicy.additionalSecretIngress }}
   ingress:
     - from:
         {{- if .Values.edge.enabled }}
@@ -270,9 +302,6 @@ spec:
       ports:
         - protocol: TCP
           port: 31942
-  {{- else }}
-  ingress: []
-  {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

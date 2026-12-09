@@ -63,7 +63,7 @@ Control 不再使用本地 Context Key；它必须连接 Praxis Identity。使�
 go run ./tools/generate-development-identity.go -output .local/identity
 ```
 
-生成器拒绝覆盖既有目录；所有私钥、Guard Admission Signing Key 和 Node Enrollment Key 都是独立 `0600` 文件，目录为 `0700`。Guard 的 `guard-admission-trust-bundle.json` 只含 Ed25519 公钥，供 Node/Runtime 验签；私钥只挂载给 Guard。`service-workloads.json` 只含公钥和最小授权：Control 的 Runtime Bootstrap/Introspection、Guard Evaluate/Consume/Trust Bundle Read、Gateway 的 Secret Use/Usage Admit/Settle/权限目录、各服务自己的权限目录发布。它不包含私钥、静态 Bearer Token 或跨租户授权。
+生成器拒绝覆盖既有目录；所有私钥、Guard Admission Signing Key 和 Node Enrollment Key 都是独立 `0600` 文件，目录为 `0700`。Guard 的 `guard-admission-trust-bundle.json` 只含 Ed25519 公钥，供 Node/Runtime 验签；私钥只挂载给 Guard。`service-workloads.json` 只含公钥和最小授权：Control 的 Runtime Bootstrap/Introspection、Guard Evaluate/Consume/Trust Bundle Read、Gateway 的 Workspace Resolve/Secret Use/Usage Admit/Settle/权限目录、Git Broker 的 Repository Resolve/Secret Use、Secret 的 Workspace/Repository 独立复核，以及各服务自己的权限目录发布。它不包含私钥、静态 Bearer Token 或跨租户授权。
 
 Relay、Gateway、Usage 和 Secret 只接受生成的 Identity 公钥 Trust Bundle；Identity 只挂载自己的 Runtime Signing Private Key 和公开 Workload 注册文件。启动命令同时加载版本与生成环境：
 
@@ -131,19 +131,19 @@ Helm 使用 `node.workspaceVolume.driver`、`quotaOption` 和 `options`。Node �
 
 ## 构建、升级和离线包
 
-九个镜像必须由同一次 Bake 产生：
+十一个镜像必须由同一次 Bake 产生：
 
 ```bash
 docker buildx bake --file docker-bake.hcl --set '*.platform=linux/amd64,linux/arm64'
 ```
 
-正式发布先把同一版本的九个镜像加载到本机，使用 Syft 生成 CycloneDX SBOM，并用 Grype 对包括无修复版本在内的全部已知漏洞执行零容忍扫描；只有九个镜像全部通过后才会推送。发布机必须预装 `syft` 与 `grype`：
+正式发布先把同一版本的十一个镜像加载到本机，使用 Syft 生成 CycloneDX SBOM，并用 Grype 对包括无修复版本在内的全部已知漏洞执行零容忍扫描；只有十一个镜像全部通过后才会推送。发布机必须预装 `syft` 与 `grype`：
 
 ```bash
 PRAXIS_REGISTRY=registry.example.com/domainry ./release-images.sh
 ```
 
-`dist/release-manifest-<version>.json` 与其中逐项绑定哈希的九份 `*.cdx.json` 是升级和离线导出的完整发布输入。升级会在拉取镜像前验证每份 SBOM 的 SHA-256；Compose 更新失败时恢复上一份环境文件，Helm 使用 `--atomic --wait`：
+`dist/release-manifest-<version>.json` 与其中逐项绑定哈希的十一份 `*.cdx.json` 是升级和离线导出的完整发布输入。升级会在拉取镜像前验证每份 SBOM 的 SHA-256；Compose 更新失败时恢复上一份环境文件，Helm 使用 `--atomic --wait`：
 
 ```bash
 ./upgrade.sh dist/release-manifest-0.1.0.json compose
