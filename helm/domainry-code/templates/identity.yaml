@@ -41,6 +41,7 @@ spec:
               cp /source/identity-data-secret-key /prepared/identity-data-secret-key;
               cp /source/identity-operations-token /prepared/identity-operations-token;
               cp /source/runtime-signing-key /prepared/runtime-signing-key;
+              cp /source/global-browser-credentials /prepared/global-browser-credentials;
               chmod 0600 /prepared/*
           securityContext:
             allowPrivilegeEscalation: false
@@ -101,6 +102,12 @@ spec:
               value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
             - name: IDENTITY_BROWSER_RETURN_URLS
               value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
+            - name: IDENTITY_GLOBAL_BROWSER_APPLICATIONS
+              value: {{ printf "praxis-console=%s/auth/callback,praxis-control=%s/api/code/v1/auth/callback,praxis-identity=%s/api/identity/v1/auth/callback,praxis-llm-usage=%s/api/usage/v1/auth/callback,praxis-secret=%s/api/secret/v1/auth/callback" (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) (trimSuffix "/" .Values.console.publicURL) | quote }}
+            - name: IDENTITY_GLOBAL_BROWSER_CREDENTIALS_FILE
+              value: /run/secrets/praxis-identity/global-browser-credentials
+            - name: IDENTITY_GLOBAL_CATALOG_SOURCE_OWNERS
+              value: "praxis-console=application:praxis-console|project:praxis-console|module:audit|module:metadata|module:lifecycle|module:integration|module:knowledge|module:monitoring|module:notification|module:report|module:scheduler|module:delivery|runtime:appschema|runtime:automation|runtime:businessevents|runtime:discovery|runtime:dispatch|runtime:notifications|runtime:operations|runtime:publicationhandoff|runtime:records|runtime:root|runtime:tenantprovision|runtime:uploads|runtime:workflows|runtime:builtin,praxis-control=service:praxis-control"
             - name: CORS_ALLOWED_ORIGINS
               value: {{ required "identity.managementOrigins is required" .Values.identity.managementOrigins | join "," | quote }}
             - name: PRAXIS_IDENTITY_TENANT_ID
@@ -174,6 +181,8 @@ spec:
                 path: identity-operations-token
               - key: {{ .Values.identity.productionSecrets.runtimeSigningKey | quote }}
                 path: runtime-signing-key
+              - key: {{ required "identity.productionSecrets.globalBrowserCredentialsKey is required" .Values.identity.productionSecrets.globalBrowserCredentialsKey | quote }}
+                path: global-browser-credentials
         - name: private-files
           emptyDir:
             medium: Memory

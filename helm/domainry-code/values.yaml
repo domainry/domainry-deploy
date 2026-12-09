@@ -1,5 +1,17 @@
 version: 0.1.3
 
+edge:
+  enabled: true
+  image: ""
+  replicas: 2
+  ingressClassName: nginx
+  host: console.example.com
+  annotations: {}
+  tls:
+    enabled: true
+    existingSecret: praxis-console-tls
+  networkPolicyIngressPeers: []
+
 identity:
   image: ghcr.io/domainry/praxis-identity:0.1.3
   replicas: 1
@@ -21,6 +33,7 @@ identity:
     identityDataSecretKey: identity-data-secret-key
     identityOperationsTokenKey: identity-operations-token
     runtimeSigningKey: runtime-signing-key
+    globalBrowserCredentialsKey: global-browser-credentials
   serviceWorkloads:
     existingConfigMap: praxis-identity-service-workloads
     configMapKey: service-workloads.json
@@ -48,6 +61,9 @@ control:
   development: false
   guardEndpoint: https://guard.example.com
   developmentGuardHost: ""
+  browserIdentity:
+    existingSecret: praxis-control-browser-identity
+    credentialKey: credential
   nodeEnrollmentKey:
     existingSecret: praxis-node-enrollment-key
     secretKey: key
@@ -81,6 +97,14 @@ console:
   storage: 10Gi
   nodePort: 31800
   publicURL: https://console.example.com
+  browserIdentity:
+    existingSecret: praxis-console-browser-identity
+    credentialKey: credential
+  moduleCatalog:
+    existingConfigMap: praxis-console-module-catalog
+    catalogKey: modules.json
+    signatureKey: modules.sig
+    publicKeyKey: modules.pub
   serviceAccountName: ""
   initialTenant:
     requestID: initial-tenant
@@ -92,15 +116,9 @@ console:
   codeSessionPublicURL: https://code.example.com/
   productionSecrets:
     existingSecret: domainry-console-production
-    authDefaultPasswordKey: auth-default-password
-    authJWTSecretKey: auth-jwt-secret
-    identityDataSecretKey: identity-data-secret-key
-    identityOperationsTokenKey: identity-operations-token
     auditExportTokenKey: audit-export-token-key
     integrationSecretKey: integration-secret-key
   keyIDs:
-    authJWT: console-jwt-v1
-    identityData: console-identity-data-v1
     integration: console-integration-v1
   knowledge:
     storageDriver: s3
@@ -139,6 +157,9 @@ usage:
   publicURL: https://usage.example.com
   managementOrigins:
     - https://console.example.com
+  browserIdentity:
+    existingSecret: praxis-llm-usage-browser-identity
+    credentialKey: credential
   database:
     driver: sqlite
     schema: ""
@@ -157,6 +178,9 @@ secret:
   managementOrigins:
     - https://console.example.com
   serviceAccountName: praxis-secret
+  browserIdentity:
+    existingSecret: praxis-secret-browser-identity
+    credentialKey: credential
   database:
     driver: sqlite
     schema: ""
@@ -191,7 +215,6 @@ guard:
   publicURL: https://guard.example.com
   replicas: 1
   storage: 10Gi
-  nodePort: 31930
   database:
     driver: sqlite
     sqlitePath: /var/lib/praxis-llm-guard/guard.db

@@ -1,4 +1,70 @@
 {{ if .Values.networkPolicy.enabled }}
+{{- if and .Values.edge.enabled (empty .Values.edge.networkPolicyIngressPeers) }}
+{{- fail "edge.networkPolicyIngressPeers is required when the edge and NetworkPolicy are enabled" }}
+{{- end }}
+{{- if .Values.edge.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-edge
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-edge
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+{{ toYaml .Values.edge.networkPolicyIngressPeers | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: 31800
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: praxis-identity
+      ports:
+        - protocol: TCP
+          port: 31810
+    - to:
+        - podSelector:
+            matchLabels:
+              app: praxis-control
+      ports:
+        - protocol: TCP
+          port: 31900
+    - to:
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+      ports:
+        - protocol: TCP
+          port: 31800
+    - to:
+        - podSelector:
+            matchLabels:
+              app: praxis-llm-usage
+      ports:
+        - protocol: TCP
+          port: 31941
+    - to:
+        - podSelector:
+            matchLabels:
+              app: praxis-secret
+      ports:
+        - protocol: TCP
+          port: 31942
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -26,6 +92,9 @@ spec:
         - podSelector:
             matchLabels:
               app: praxis-secret
+        - podSelector:
+            matchLabels:
+              app: praxis-edge
       ports:
         - protocol: TCP
           port: 31810
@@ -51,6 +120,9 @@ spec:
         - podSelector:
             matchLabels:
               app: domainry-console
+        - podSelector:
+            matchLabels:
+              app: praxis-edge
       ports:
         - protocol: TCP
           port: 31900
@@ -68,9 +140,14 @@ spec:
       app: domainry-console
   policyTypes:
     - Ingress
-  {{- if or .Values.networkPolicy.additionalConsoleIngress .Values.networkPolicy.runtimeHostCidrs }}
+  {{- if or .Values.edge.enabled .Values.networkPolicy.additionalConsoleIngress .Values.networkPolicy.runtimeHostCidrs }}
   ingress:
     - from:
+      {{- if .Values.edge.enabled }}
+        - podSelector:
+            matchLabels:
+              app: praxis-edge
+      {{- end }}
       {{- with .Values.networkPolicy.additionalConsoleIngress }}
 {{ toYaml .Values.networkPolicy.additionalConsoleIngress | nindent 8 }}
       {{- end }}
@@ -155,9 +232,14 @@ spec:
       app: praxis-secret
   policyTypes:
     - Ingress
-  {{- if .Values.networkPolicy.additionalSecretIngress }}
+  {{- if or .Values.edge.enabled .Values.networkPolicy.additionalSecretIngress }}
   ingress:
     - from:
+        {{- if .Values.edge.enabled }}
+        - podSelector:
+            matchLabels:
+              app: praxis-edge
+        {{- end }}
         {{- with .Values.networkPolicy.additionalSecretIngress }}
 {{ toYaml . | nindent 8 }}
         {{- end }}
@@ -178,9 +260,14 @@ spec:
       app: praxis-llm-usage
   policyTypes:
     - Ingress
-  {{- if .Values.networkPolicy.additionalUsageIngress }}
+  {{- if or .Values.edge.enabled .Values.networkPolicy.additionalUsageIngress }}
   ingress:
     - from:
+        {{- if .Values.edge.enabled }}
+        - podSelector:
+            matchLabels:
+              app: praxis-edge
+        {{- end }}
         {{- with .Values.networkPolicy.additionalUsageIngress }}
 {{ toYaml . | nindent 8 }}
         {{- end }}

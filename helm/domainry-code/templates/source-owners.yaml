@@ -200,6 +200,8 @@ spec:
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
               value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
+              value: /run/secrets/praxis-llm-usage/browser-credential
             - name: PRAXIS_LLM_USAGE_DEVELOPMENT
               value: "false"
             - name: PRAXIS_LLM_USAGE_MANAGEMENT_ENABLED
@@ -241,6 +243,10 @@ spec:
               mountPath: /run/secrets/praxis-llm-usage/workload.key
               subPath: private-key
               readOnly: true
+            - name: browser-identity
+              mountPath: /run/secrets/praxis-llm-usage/browser-credential
+              subPath: credential
+              readOnly: true
             - name: identity-trust-bundle
               mountPath: /run/config/praxis-identity/identity-jwks.json
               subPath: identity-jwks.json
@@ -258,6 +264,13 @@ spec:
             items:
               - key: {{ required "usage.workloadIdentity.privateKeyKey is required" .Values.usage.workloadIdentity.privateKeyKey | quote }}
                 path: private-key
+        - name: browser-identity
+          secret:
+            secretName: {{ required "usage.browserIdentity.existingSecret is required" .Values.usage.browserIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "usage.browserIdentity.credentialKey is required" .Values.usage.browserIdentity.credentialKey | quote }}
+                path: credential
         - name: identity-trust-bundle
           configMap:
             name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
@@ -336,6 +349,8 @@ spec:
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_AUDIENCE
               value: praxis-secret
+            - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
+              value: /run/secrets/praxis-secret/browser-credential
             - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
               value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
             - name: PRAXIS_SECRET_DEVELOPMENT
@@ -395,6 +410,10 @@ spec:
               mountPath: /run/secrets/praxis-secret/workload.key
               subPath: private-key
               readOnly: true
+            - name: browser-identity
+              mountPath: /run/secrets/praxis-secret/browser-credential
+              subPath: credential
+              readOnly: true
             - name: fingerprint-key
               mountPath: /run/secrets/praxis-secret/fingerprint.key
               subPath: fingerprint-key
@@ -420,6 +439,13 @@ spec:
             items:
               - key: {{ required "secret.workloadIdentity.privateKeyKey is required" .Values.secret.workloadIdentity.privateKeyKey | quote }}
                 path: private-key
+        - name: browser-identity
+          secret:
+            secretName: {{ required "secret.browserIdentity.existingSecret is required" .Values.secret.browserIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "secret.browserIdentity.credentialKey is required" .Values.secret.browserIdentity.credentialKey | quote }}
+                path: credential
         - name: fingerprint-key
           secret:
             secretName: {{ required "secret.fingerprintKey.existingSecret is required" .Values.secret.fingerprintKey.existingSecret | quote }}

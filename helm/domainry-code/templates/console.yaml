@@ -22,6 +22,7 @@ spec:
       labels:
         app: domainry-console
     spec:
+      automountServiceAccountToken: false
       {{- with .Values.console.serviceAccountName }}
       serviceAccountName: {{ . | quote }}
       {{- end }}
@@ -36,8 +37,14 @@ spec:
           env:
             - name: APP_ENV
               value: production
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_AUDIENCE
-              value: domainry-console
+              value: praxis-console
+            - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
+              value: /run/secrets/praxis-console/browser-credential
             - name: HTTP_UNIFIED_LISTENER
               value: "true"
             - name: PORT
@@ -64,20 +71,6 @@ spec:
               value: {{ required "console.initialTenant.adminName is required" .Values.console.initialTenant.adminName | quote }}
             - name: INITIAL_TENANT_CREDENTIAL_FILE
               value: /app/data/initial-tenant-credential.json
-            - name: AUTH_DEFAULT_PASSWORD_FILE
-              value: /run/secrets/domainry-console-production/auth-default-password
-            - name: AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED
-              value: "true"
-            - name: AUTH_JWT_SECRET_FILE
-              value: /run/secrets/domainry-console-production/auth-jwt-secret
-            - name: AUTH_JWT_ACTIVE_KID
-              value: {{ required "console.keyIDs.authJWT is required" .Values.console.keyIDs.authJWT | quote }}
-            - name: IDENTITY_DATA_SECRET_KEY_FILE
-              value: /run/secrets/domainry-console-production/identity-data-secret-key
-            - name: IDENTITY_DATA_ACTIVE_KEY_ID
-              value: {{ required "console.keyIDs.identityData is required" .Values.console.keyIDs.identityData | quote }}
-            - name: IDENTITY_OPERATIONS_ACCESS_TOKEN_FILE
-              value: /run/secrets/domainry-console-production/identity-operations-token
             - name: AUDIT_EXPORT_TOKEN_KEY_FILE
               value: /run/secrets/domainry-console-production/audit-export-token-key
             - name: INTEGRATION_SECRET_KEY_FILE
@@ -124,6 +117,12 @@ spec:
               value: {{ .Values.console.codeSessionPublicURL | quote }}
             - name: IDENTITY_BROWSER_RETURN_URLS
               value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
+            - name: PRAXIS_CONSOLE_MODULE_CATALOG_FILE
+              value: /run/config/praxis-console/modules.json
+            - name: PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE
+              value: /run/config/praxis-console/modules.sig
+            - name: PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE
+              value: /run/config/praxis-console/modules.pub
           ports:
             - name: http
               containerPort: 31800
@@ -137,6 +136,13 @@ spec:
             - name: production-secrets
               mountPath: /run/secrets/domainry-console-production
               readOnly: true
+            - name: browser-identity
+              mountPath: /run/secrets/praxis-console/browser-credential
+              subPath: credential
+              readOnly: true
+            - name: module-catalog
+              mountPath: /run/config/praxis-console
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -146,29 +152,41 @@ spec:
             secretName: {{ required "console.productionSecrets.existingSecret is required" .Values.console.productionSecrets.existingSecret | quote }}
             defaultMode: 0440
             items:
-              - key: {{ .Values.console.productionSecrets.authDefaultPasswordKey | quote }}
-                path: auth-default-password
-              - key: {{ .Values.console.productionSecrets.authJWTSecretKey | quote }}
-                path: auth-jwt-secret
-              - key: {{ .Values.console.productionSecrets.identityDataSecretKey | quote }}
-                path: identity-data-secret-key
-              - key: {{ .Values.console.productionSecrets.identityOperationsTokenKey | quote }}
-                path: identity-operations-token
               - key: {{ .Values.console.productionSecrets.auditExportTokenKey | quote }}
                 path: audit-export-token-key
               - key: {{ .Values.console.productionSecrets.integrationSecretKey | quote }}
                 path: integration-secret-key
+        - name: browser-identity
+          secret:
+            secretName: {{ required "console.browserIdentity.existingSecret is required" .Values.console.browserIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "console.browserIdentity.credentialKey is required" .Values.console.browserIdentity.credentialKey | quote }}
+                path: credential
+        - name: module-catalog
+          configMap:
+            name: {{ required "console.moduleCatalog.existingConfigMap is required" .Values.console.moduleCatalog.existingConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "console.moduleCatalog.catalogKey is required" .Values.console.moduleCatalog.catalogKey | quote }}
+                path: modules.json
+              - key: {{ required "console.moduleCatalog.signatureKey is required" .Values.console.moduleCatalog.signatureKey | quote }}
+                path: modules.sig
+              - key: {{ required "console.moduleCatalog.publicKeyKey is required" .Values.console.moduleCatalog.publicKeyKey | quote }}
+                path: modules.pub
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: domainry-console
 spec:
-  type: NodePort
+  type: {{ ternary "ClusterIP" "NodePort" .Values.edge.enabled }}
   selector:
     app: domainry-console
   ports:
     - name: http
       port: 31800
       targetPort: http
+      {{- if not .Values.edge.enabled }}
       nodePort: {{ .Values.console.nodePort }}
+      {{- end }}

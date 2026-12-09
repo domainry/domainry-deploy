@@ -240,11 +240,9 @@ kind: Service
 metadata:
   name: praxis-llm-guard
 spec:
-  type: NodePort
   selector:
     app: praxis-llm-guard
   ports:
     - name: http
       port: 31930
       targetPort: http
-      nodePort: {{ .Values.guard.nodePort }}

@@ -1,0 +1,157 @@
+{{- if .Values.edge.enabled }}
+{{- if not (regexMatch "^.+@sha256:[a-f0-9]{64}$" (required "edge.image is required" .Values.edge.image)) }}
+{{- fail "edge.image must be an immutable sha256 image digest" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: praxis-edge
+data:
+  Caddyfile: |
+    {
+      admin off
+      auto_https off
+    }
+
+    :31800 {
+      header {
+        -Server
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+        Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'"
+        {{- if .Values.edge.tls.enabled }}
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        {{- end }}
+      }
+
+      @sourceModules path /praxis/modules/*
+      header @sourceModules Cache-Control "public, max-age=31536000, immutable"
+
+      @identity path /praxis/modules/praxis-identity/* /praxis/management/* /api/identity/v1/auth/*
+      handle @identity {
+        reverse_proxy praxis-identity:31810
+      }
+
+      @usage path /praxis/modules/praxis-llm-usage/* /api/usage-management/v1/* /api/usage/v1/auth/*
+      handle @usage {
+        reverse_proxy praxis-llm-usage:31941
+      }
+
+      @secret path /praxis/modules/praxis-secret/* /api/secret-management/v1/* /api/secret/v1/auth/*
+      handle @secret {
+        reverse_proxy praxis-secret:31942
+      }
+
+      @control path /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
+      handle @control {
+        reverse_proxy praxis-control:31900
+      }
+
+      handle {
+        reverse_proxy domainry-console:31800
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-edge
+spec:
+  replicas: {{ .Values.edge.replicas }}
+  selector:
+    matchLabels:
+      app: praxis-edge
+  template:
+    metadata:
+      labels:
+        app: praxis-edge
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: edge
+          image: {{ required "edge.image must be an immutable Caddy image digest" .Values.edge.image | quote }}
+          args: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+          ports:
+            - name: http
+              containerPort: 31800
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/caddy/Caddyfile
+              subPath: Caddyfile
+              readOnly: true
+            - name: runtime-config
+              mountPath: /config
+            - name: runtime-data
+              mountPath: /data
+      volumes:
+        - name: config
+          configMap:
+            name: praxis-edge
+            defaultMode: 0444
+        - name: runtime-config
+          emptyDir: {}
+        - name: runtime-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-edge
+spec:
+  selector:
+    app: praxis-edge
+  ports:
+    - name: http
+      port: 31800
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: praxis-console-edge
+  {{- with .Values.edge.annotations }}
+  annotations:
+{{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ required "edge.ingressClassName is required" .Values.edge.ingressClassName | quote }}
+  {{- if .Values.edge.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ required "edge.host is required" .Values.edge.host | quote }}
+      secretName: {{ required "edge.tls.existingSecret is required when edge TLS is enabled" .Values.edge.tls.existingSecret | quote }}
+  {{- end }}
+  rules:
+    - host: {{ required "edge.host is required" .Values.edge.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: praxis-edge
+                port:
+                  number: 31800
+{{- end }}

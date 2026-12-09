@@ -1,4 +1,39 @@
 services:
+  edge:
+    image: ${PRAXIS_EDGE_IMAGE:?set PRAXIS_EDGE_IMAGE to an immutable caddy image digest}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "0.0.0.0:31800:31800"
+    volumes:
+      - ./edge/Caddyfile:/etc/caddy/Caddyfile:ro
+    tmpfs:
+      - /config:mode=0700,uid=10001,gid=10001
+      - /data:mode=0700,uid=10001,gid=10001
+    networks:
+      - edge
+    depends_on:
+      identity:
+        condition: service_healthy
+      usage:
+        condition: service_healthy
+      secret:
+        condition: service_healthy
+      control:
+        condition: service_healthy
+      console:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31800/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+
   identity:
     image: ${PRAXIS_IDENTITY_IMAGE}
     restart: unless-stopped
@@ -26,8 +61,9 @@ services:
       PRAXIS_RUNTIME_SIGNING_KEY_FILE: /run/secrets/praxis-identity/runtime-signing-key
       PRAXIS_SERVICE_WORKLOADS_FILE: /run/config/praxis-identity/service-workloads.json
       PRAXIS_IDENTITY_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
-    ports:
-      - "127.0.0.1:31810:31810"
+    networks:
+      - default
+      - edge
     volumes:
       - identity-data:/var/lib/praxis-identity
       - ${PRAXIS_IDENTITY_SIGNING_KEY_FILE:?set PRAXIS_IDENTITY_SIGNING_KEY_FILE}:/run/secrets/praxis-identity/runtime-signing-key:ro
@@ -162,8 +198,9 @@ services:
       PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
       PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
       PRAXIS_LLM_USAGE_BIND_HOST: 0.0.0.0
-    ports:
-      - "0.0.0.0:31941:31941"
+    networks:
+      - default
+      - edge
     volumes:
       - usage-data:/var/lib/praxis-llm-usage
       - ${PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-llm-usage/workload.key:ro
@@ -198,8 +235,9 @@ services:
       PRAXIS_SECRET_KEY_PROVIDER: local
       PRAXIS_SECRET_VALUE_STORE: encrypted_database
       PRAXIS_SECRET_BIND_HOST: 0.0.0.0
-    ports:
-      - "0.0.0.0:31942:31942"
+    networks:
+      - default
+      - edge
     volumes:
       - secret-data:/var/lib/praxis-secret
       - ${PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-secret/workload.key:ro
@@ -234,6 +272,9 @@ services:
       PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
       PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE: /run/config/praxis-control/node-connections.json
       PRAXIS_CONTROL_RUNTIME_CONFIG_FILE: /run/config/praxis-control/runtime.json
+    networks:
+      - default
+      - edge
     volumes:
       - control-data:/var/lib/praxis-control
       - ${PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-control/workload.key:ro
@@ -258,7 +299,10 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: development
-      IDENTITY_AUDIENCE: domainry-console
+      IDENTITY_ENDPOINT: http://identity:31810
+      IDENTITY_ISSUER: http://localhost:31810
+      IDENTITY_AUDIENCE: praxis-console
+      IDENTITY_BROWSER_APPLICATION_CREDENTIAL: praxis-console-local-browser-credential-2026
       PORT: 31800
       HTTP_BIND_HOST: 0.0.0.0
       APP_DB_PATH: /app/data/console.db
@@ -275,13 +319,22 @@ services:
       DOMAINRY_MONITORING_ENDPOINT: ${DOMAINRY_MONITORING_ENDPOINT:-http://host.docker.internal:8090}
       DOMAINRY_CODE_SESSION_PUBLIC_URL: ${DOMAINRY_CODE_SESSION_PUBLIC_URL:-http://localhost:31800/}
       IDENTITY_BROWSER_RETURN_URLS: ${DOMAINRY_CONSOLE_BROWSER_RETURN_URLS:-http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback}
-    ports:
-      - "0.0.0.0:31800:31800"
+      PRAXIS_CONSOLE_MODULE_CATALOG_FILE: /run/config/praxis-console/catalog.json
+      PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE: /run/config/praxis-console/catalog.sig
+      PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE: /run/config/praxis-console/catalog.pub
+    networks:
+      - default
+      - edge
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - console-data:/app/data
+      - ${PRAXIS_CONSOLE_MODULE_CATALOG_FILE:?set PRAXIS_CONSOLE_MODULE_CATALOG_FILE}:/run/config/praxis-console/catalog.json:ro
+      - ${PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE:?set PRAXIS_CONSOLE_MODULE_CATALOG_SIGNATURE_FILE}:/run/config/praxis-console/catalog.sig:ro
+      - ${PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE:?set PRAXIS_CONSOLE_MODULE_CATALOG_PUBLIC_KEY_FILE}:/run/config/praxis-console/catalog.pub:ro
     depends_on:
+      identity:
+        condition: service_healthy
       control:
         condition: service_healthy
     healthcheck:
@@ -348,3 +401,7 @@ volumes:
   console-data:
   usage-data:
   secret-data:
+
+networks:
+  edge:
+    internal: true

@@ -1,0 +1,42 @@
+{
+  admin off
+  auto_https off
+}
+
+:31800 {
+  header {
+    -Server
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "no-referrer"
+    X-Frame-Options "DENY"
+    Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'"
+  }
+
+  @sourceModules path /praxis/modules/*
+  header @sourceModules Cache-Control "public, max-age=31536000, immutable"
+
+  @identity path /praxis/modules/praxis-identity/* /praxis/management/* /api/identity/v1/auth/*
+  handle @identity {
+    reverse_proxy identity:31810
+  }
+
+  @usage path /praxis/modules/praxis-llm-usage/* /api/usage-management/v1/* /api/usage/v1/auth/*
+  handle @usage {
+    reverse_proxy usage:31941
+  }
+
+  @secret path /praxis/modules/praxis-secret/* /api/secret-management/v1/* /api/secret/v1/auth/*
+  handle @secret {
+    reverse_proxy secret:31942
+  }
+
+  @control path /praxis/modules/praxis-control/* /api/control-management/v1/* /api/code/v1/*
+  handle @control {
+    reverse_proxy control:31900
+  }
+
+  handle {
+    reverse_proxy console:31800
+  }
+}
