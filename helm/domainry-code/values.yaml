@@ -1,19 +1,66 @@
 version: 0.1.3
 
-control:
-  image: ghcr.io/domainry/code-control:0.1.3
+identity:
+  image: ghcr.io/domainry/praxis-identity:0.1.3
   replicas: 1
   storage: 10Gi
-  runtimeConversationKey:
-    existingSecret: domainry-runtime-conversation-key
-    signingKey: signing-key
-    publicKey: public-key
+  publicURL: https://identity.example.com
+  runtimeIssuer: https://identity.example.com/runtime
+  managementOrigins:
+    - https://console.example.com
+  database:
+    driver: sqlite
+    schema: ""
+    dsn:
+      existingSecret: ""
+      secretKey: dsn
+  productionSecrets:
+    existingSecret: praxis-identity-production
+    authDefaultPasswordKey: auth-default-password
+    authJWTSecretKey: auth-jwt-secret
+    identityDataSecretKey: identity-data-secret-key
+    identityOperationsTokenKey: identity-operations-token
+    runtimeSigningKey: runtime-signing-key
+  serviceWorkloads:
+    existingConfigMap: praxis-identity-service-workloads
+    configMapKey: service-workloads.json
+  runtimeTrustBundle:
+    existingConfigMap: praxis-identity-runtime-jwks
+    configMapKey: identity-jwks.json
+  keyIDs:
+    authJWT: praxis-identity-jwt-v1
+    identityData: praxis-identity-data-v1
+  initialTenant:
+    tenantID: tenant-default
+    organizationID: organization-default
+    organizationCode: DEFAULT
+    organizationName: Default Organization
+    adminUserID: user-admin
+    adminLogin: admin@example.com
+    adminName: Administrator
+
+control:
+  image: ghcr.io/domainry/praxis-control:0.1.3
+  replicas: 1
+  storage: 10Gi
+  managementOrigins:
+    - https://console.example.com
+  development: false
+  guardEndpoint: https://guard.example.com
+  developmentGuardHost: ""
   nodeEnrollmentKey:
-    existingSecret: domainry-node-enrollment-key
+    existingSecret: praxis-node-enrollment-key
     secretKey: key
+  nodeConnectionPolicy:
+    existingConfigMap: praxis-control-node-connections
+    configMapKey: node-connections.json
+  workloadIdentity:
+    keyID: replace-with-control-workload-key-id
+    existingSecret: praxis-control-workload-identity
+    privateKeyKey: private-key
 
 console:
-  image: ghcr.io/domainry/console:0.1.3
+  image: ghcr.io/domainry/praxis-console:0.1.3
   replicas: 1
   storage: 10Gi
   nodePort: 31800
@@ -52,112 +99,136 @@ console:
         accessKeyIDKey: access-key-id
         secretAccessKeyKey: secret-access-key
         sessionTokenKey: session-token
-  contextKey:
-    existingSecret: domainry-code-context-key
-    secretKey: key
-  modelToken:
-    existingSecret: domainry-model-console-token
-    secretKey: token
-  usageToken:
-    existingSecret: domainry-usage-console-token
-    secretKey: token
-  secretToken:
-    existingSecret: domainry-secret-console-token
-    secretKey: token
-  codeEventCredential:
-    existingSecret: domainry-runtime-code-events
-    identityCredentialsSecretKey: identity-global-credentials
-    serviceCredentialSecretKey: service-credential
-
 model:
-  image: ghcr.io/domainry/model:0.1.3
+  image: ghcr.io/domainry/praxis-llm-gateway:0.1.3
   storage: 10Gi
-  controlToken:
-    existingSecret: domainry-model-control-token
-    secretKey: token
-  consoleToken:
-    existingSecret: domainry-model-console-token
-    secretKey: token
+  publicURL: https://model.example.com
+  managementOrigins:
+    - https://console.example.com
+  settlementWorkerID: praxis-llm-gateway-0
+  database:
+    driver: sqlite
+    schema: ""
+    dsn:
+      existingSecret: ""
+      secretKey: dsn
+  workloadIdentity:
+    keyID: replace-with-gateway-workload-key-id
+    existingSecret: praxis-llm-gateway-workload-identity
+    privateKeyKey: private-key
 
 usage:
-  image: ghcr.io/domainry/usage:0.1.3
+  image: ghcr.io/domainry/praxis-llm-usage:0.1.3
   storage: 10Gi
-  nodePort: 31941
-  nodeToken:
-    existingSecret: domainry-usage-node-token
-    secretKey: token
-  consoleToken:
-    existingSecret: domainry-usage-console-token
-    secretKey: token
-  grantKey:
-    existingSecret: domainry-usage-grant-key
-    secretKey: key
+  publicURL: https://usage.example.com
+  managementOrigins:
+    - https://console.example.com
+  database:
+    driver: sqlite
+    schema: ""
+    dsn:
+      existingSecret: ""
+      secretKey: dsn
+  workloadIdentity:
+    keyID: replace-with-usage-workload-key-id
+    existingSecret: praxis-llm-usage-workload-identity
+    privateKeyKey: private-key
 
 secret:
-  image: ghcr.io/domainry/secret:0.1.3
+  image: ghcr.io/domainry/praxis-secret:0.1.3
   storage: 10Gi
-  nodeToken:
-    existingSecret: domainry-secret-node-token
-    secretKey: token
-  consoleToken:
-    existingSecret: domainry-secret-console-token
-    secretKey: token
-  masterKey:
-    existingSecret: domainry-secret-master-key
-    secretKey: key
+  publicURL: https://secret.example.com
+  managementOrigins:
+    - https://console.example.com
+  serviceAccountName: praxis-secret
+  database:
+    driver: sqlite
+    schema: ""
+    dsn:
+      existingSecret: ""
+      secretKey: dsn
+  workloadIdentity:
+    keyID: replace-with-secret-workload-key-id
+    existingSecret: praxis-secret-workload-identity
+    privateKeyKey: private-key
+  fingerprintKey:
+    existingSecret: praxis-secret-application-keys
+    secretKey: fingerprint-key
+  kms:
+    region: us-east-1
+    roleARN: arn:aws:iam::123456789012:role/praxis-secret-kms
+    tokenAudience: sts.amazonaws.com
+    activeKeyVersion: kms-v1
+    keysJSON: '{"kms-v1":"arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"}'
 
 relay:
-  image: ghcr.io/domainry/code-relay:0.1.3
+  image: ghcr.io/domainry/praxis-relay:0.1.3
   replicas: 1
   publicUrl: https://relay.example.com
-  existingSecret: domainry-code-relay
-  secretKey: shared-secret
+  identityIssuer: https://identity.example.com/runtime
+  identityTrustBundle:
+    existingConfigMap: praxis-identity-runtime-jwks
+    configMapKey: identity-jwks.json
 
 guard:
-  image: ghcr.io/domainry/guard:0.1.3
+  image: ghcr.io/domainry/praxis-llm-guard:0.1.3
+  publicURL: https://guard.example.com
   replicas: 1
   storage: 10Gi
   nodePort: 31930
-  serviceToken:
-    existingSecret: domainry-guard-service-token
-    secretKey: service-token
-  consoleToken:
-    existingSecret: domainry-guard-console-token
-    secretKey: service-token
-  evaluationGate:
-    enabled: false
-    token:
+  database:
+    driver: sqlite
+    sqlitePath: /var/lib/praxis-llm-guard/guard.db
+    dsn:
       existingSecret: ""
-      secretKey: service-token
+      secretKey: dsn
+    postgresSchema: ""
+  managementOrigins:
+    - https://console.example.com
+  workloadIdentity:
+    keyID: replace-with-guard-workload-key-id
+    existingSecret: praxis-llm-guard-workload-identity
+    privateKeyKey: private-key
+  admissionSigningKey:
+    existingSecret: praxis-llm-guard-admission-signing-key
+    secretKey: key
   classifier:
     releaseId: prompt-injection-classifier-2026-12-06
     endpoint: https://classifier.example.com/models/prompt-injection
     timeoutMillis: 1200
     token:
-      existingSecret: domainry-guard-prompt-injection-model-token
+      existingSecret: praxis-llm-guard-prompt-injection-model-token
       secretKey: token
 
 node:
-  image: ghcr.io/domainry/code-node:0.1.3
-  runtimeImage: ghcr.io/domainry/code-runtime:0.1.3
+  image: ghcr.io/domainry/praxis-node:0.1.3
+  runtimeImage: ghcr.io/domainry/praxis-code-runtime:0.1.3
   storage: 10Gi
   dockerSocket: /var/run/docker.sock
   siteId: enterprise-default
   networkZone: private
   airGapped: false
-  runtimeGuard:
-    serviceToken:
-      existingSecret: domainry-guard-service-token
-      secretKey: service-token
+  runtimeAdmissionTrustBundle:
+    existingConfigMap: praxis-llm-guard-admission-trust-bundle
+    configMapKey: admission-trust-bundle.json
+  runtimeEgress:
+    brokerImage: ghcr.io/domainry/praxis-node:0.1.3
+    destinations:
+      - model.example.com
+      - api.openai.com
   workspaceVolume:
     driver: ""
     quotaOption: ""
     options: []
 
 networkPolicy:
-  enabled: false
+  enabled: true
   runtimeHostCidrs: []
   additionalControlIngress: []
+  additionalIdentityIngress: []
   additionalConsoleIngress: []
   additionalGuardIngress: []
   additionalRelayIngress: []
+  additionalModelIngress: []
+  additionalUsageIngress: []
+  additionalSecretIngress: []

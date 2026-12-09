@@ -1,10 +1,3 @@
 {
-  "contract_version": "guard-risk-backends-v1",
-  "classifier": {
-    "release_id": "prompt-injection-classifier-2026-12-06",
-    "endpoint": "https://classifier.example.com/models/prompt-injection",
-    "token_file": "/run/secrets/domainry-guard-prompt-injection-model-token",
-    "timeout_ms": 1200,
-    "required": true
-  }
+  "contract_version": "guard-risk-backends-v1"
 }

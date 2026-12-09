@@ -21,9 +21,9 @@ case "${mode}" in
     ;;
   helm)
     if [[ -n "${revision}" ]]; then
-      helm rollback domainry-code "${revision}" --namespace "${namespace}" --wait
+      helm rollback praxis-code "${revision}" --namespace "${namespace}" --wait
     else
-      helm rollback domainry-code --namespace "${namespace}" --wait
+      helm rollback praxis-code --namespace "${namespace}" --wait
     fi
     ;;
   *)
@@ -32,4 +32,4 @@ case "${mode}" in
     ;;
 esac
 
-echo "Rolled back Domainry Code ${mode} deployment"
+echo "Rolled back Praxis Code ${mode} deployment"

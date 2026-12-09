@@ -6,17 +6,32 @@ manifest=${1:?usage: upgrade.sh <release-manifest.json> [compose|helm] [namespac
 mode=${2:-compose}
 namespace=${3:-default}
 release_dir="${release_root}/.releases"
+manifest_dir="$(cd "$(dirname "${manifest}")" && pwd)"
 
 command -v jq >/dev/null
+command -v shasum >/dev/null
 jq -e '
-  [.images.control, .images.guard, .images.model, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
+  [.images.identity, .images.control, .images.guard, .images.model, .images.node, .images.console, .images.relay, .images.runtime, .images.secret, .images.usage]
   | all(test("@sha256:[0-9a-f]{64}$"))
 ' "${manifest}" >/dev/null
+jq -e '
+  [.sboms.identity, .sboms.control, .sboms.guard, .sboms.model, .sboms.node, .sboms.console, .sboms.relay, .sboms.runtime, .sboms.secret, .sboms.usage] as $sboms
+  | all($sboms[]; .file | test("^[A-Za-z0-9._-]+[.]cdx[.]json$"))
+  and all($sboms[]; .sha256 | test("^[0-9a-f]{64}$"))
+' "${manifest}" >/dev/null
+while IFS=$'\t' read -r sbom_file expected_sha256; do
+  actual_sha256="$(shasum -a 256 "${manifest_dir}/${sbom_file}" | awk '{print $1}')"
+  if [[ "${actual_sha256}" != "${expected_sha256}" ]]; then
+    echo "SBOM checksum mismatch: ${sbom_file}" >&2
+    exit 1
+  fi
+done < <(jq -r '.sboms[] | [.file, .sha256] | @tsv' "${manifest}")
 
 version="$(jq -r '.version' "${manifest}")"
 case "${version}" in
   *[!A-Za-z0-9._-]*|'') echo "Invalid release version" >&2; exit 1 ;;
 esac
+identity_image="$(jq -r '.images.identity' "${manifest}")"
 control_image="$(jq -r '.images.control' "${manifest}")"
 guard_image="$(jq -r '.images.guard' "${manifest}")"
 model_image="$(jq -r '.images.model' "${manifest}")"
@@ -34,18 +49,20 @@ case "${mode}" in
     candidate="${release_dir}/${version}.env"
     temporary="${candidate}.tmp"
     jq -r '
-      "DOMAINRY_CODE_VERSION=" + .version,
-      "DOMAINRY_CONTROL_IMAGE=" + .images.control,
-      "DOMAINRY_GUARD_IMAGE=" + .images.guard,
-      "DOMAINRY_MODEL_IMAGE=" + .images.model,
-      "DOMAINRY_NODE_IMAGE=" + .images.node,
-      "DOMAINRY_CONSOLE_IMAGE=" + .images.console,
-      "DOMAINRY_RELAY_IMAGE=" + .images.relay,
-      "DOMAINRY_RUNTIME_IMAGE=" + .images.runtime,
-      "DOMAINRY_SECRET_IMAGE=" + .images.secret,
-      "DOMAINRY_USAGE_IMAGE=" + .images.usage
+      "PRAXIS_CODE_VERSION=" + .version,
+      "PRAXIS_IDENTITY_IMAGE=" + .images.identity,
+      "PRAXIS_CONTROL_IMAGE=" + .images.control,
+      "PRAXIS_LLM_GUARD_IMAGE=" + .images.guard,
+      "PRAXIS_LLM_GATEWAY_IMAGE=" + .images.model,
+      "PRAXIS_NODE_IMAGE=" + .images.node,
+      "PRAXIS_CONSOLE_IMAGE=" + .images.console,
+      "PRAXIS_RELAY_IMAGE=" + .images.relay,
+      "PRAXIS_RUNTIME_IMAGE=" + .images.runtime,
+      "PRAXIS_SECRET_IMAGE=" + .images.secret,
+      "PRAXIS_LLM_USAGE_IMAGE=" + .images.usage
     ' "${manifest}" > "${temporary}"
     mv "${temporary}" "${candidate}"
+    docker pull "${identity_image}"
     docker pull "${control_image}"
     docker pull "${guard_image}"
     docker pull "${model_image}"
@@ -70,13 +87,15 @@ case "${mode}" in
     ;;
   helm)
     command -v helm >/dev/null
-    helm upgrade --install domainry-code "${release_root}/helm/domainry-code" \
+    helm upgrade --install praxis-code "${release_root}/helm/domainry-code" \
       --namespace "${namespace}" --create-namespace --atomic --wait \
       --set-string "version=${version}" \
+      --set-string "identity.image=${identity_image}" \
       --set-string "control.image=${control_image}" \
       --set-string "guard.image=${guard_image}" \
       --set-string "model.image=${model_image}" \
       --set-string "node.image=${node_image}" \
+      --set-string "node.runtimeEgress.brokerImage=${node_image}" \
       --set-string "console.image=${console_image}" \
       --set-string "relay.image=${relay_image}" \
       --set-string "node.runtimeImage=${runtime_image}" \
@@ -89,4 +108,4 @@ case "${mode}" in
     ;;
 esac
 
-echo "Applied Domainry Code release ${version} with ${mode}"
+echo "Applied Praxis Code release ${version} with ${mode}"

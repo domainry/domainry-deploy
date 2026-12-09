@@ -1,50 +1,86 @@
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: domainry-source-callers
-data:
-  model.json: |
-    {"version":1,"callers":[{"caller_id":"domainry-code-control","token_file":"/run/secrets/domainry-model-control-token","operations":["resolve"]},{"caller_id":"domainry-console","token_file":"/run/secrets/domainry-model-console-token","operations":["read","write"]}]}
-  usage.json: |
-    {"version":1,"callers":[{"caller_id":"domainry-code-node","token_file":"/run/secrets/domainry-usage-node-token","operations":["grant"]},{"caller_id":"domainry-console","token_file":"/run/secrets/domainry-usage-console-token","operations":["read","write"]}]}
-  secret.json: |
-    {"version":1,"callers":[{"caller_id":"domainry-code-node","token_file":"/run/secrets/domainry-secret-node-token","operations":["lease","redeem"]},{"caller_id":"domainry-console","token_file":"/run/secrets/domainry-secret-console-token","operations":["metadata","write"]}]}
----
+{{- if eq .Values.model.database.driver "sqlite" }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: domainry-model
+  name: praxis-llm-gateway
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
       storage: {{ .Values.model.storage }}
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-model
+  name: praxis-llm-gateway
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: domainry-model
+      app: praxis-llm-gateway
   template:
     metadata:
       labels:
-        app: domainry-model
+        app: praxis-llm-gateway
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         fsGroup: 20000
         fsGroupChangePolicy: OnRootMismatch
       containers:
-        - name: model
+        - name: gateway
           image: {{ .Values.model.image | quote }}
           env:
-            - name: DOMAINRY_MODEL_DATA_DIRECTORY
-              value: /var/lib/domainry-model
-            - name: DOMAINRY_MODEL_CALLERS_FILE
-              value: /run/config/model.json
+            - name: DATABASE_DRIVER
+              value: {{ required "model.database.driver is required" .Values.model.database.driver | quote }}
+            {{- if eq .Values.model.database.driver "sqlite" }}
+            - name: APP_DB_PATH
+              value: /var/lib/praxis-llm-gateway/gateway.db
+            {{- else }}
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "model.database.dsn.existingSecret is required for external databases" .Values.model.database.dsn.existingSecret | quote }}
+                  key: {{ required "model.database.dsn.secretKey is required" .Values.model.database.dsn.secretKey | quote }}
+            {{- with .Values.model.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_AUDIENCE
+              value: praxis-llm-gateway
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_LLM_GATEWAY_DEVELOPMENT
+              value: "false"
+            - name: PRAXIS_LLM_GATEWAY_MANAGEMENT_ORIGINS
+              value: {{ required "model.managementOrigins is required" .Values.model.managementOrigins | join "," | quote }}
+            - name: PRAXIS_LLM_GATEWAY_WORKLOAD_KEY_ID
+              value: {{ required "model.workloadIdentity.keyID is required" .Values.model.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-llm-gateway/workload.key
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
+            - name: PRAXIS_SECRET_ENDPOINT
+              value: {{ required "secret.publicURL is required" .Values.secret.publicURL | quote }}
+            - name: PRAXIS_LLM_USAGE_ENDPOINT
+              value: {{ required "usage.publicURL is required" .Values.usage.publicURL | quote }}
+            - name: PRAXIS_LLM_GUARD_ENDPOINT
+              value: {{ required "guard.publicURL is required" .Values.guard.publicURL | quote }}
+            - name: PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN
+              value: {{ required "model.publicURL is required" .Values.model.publicURL | quote }}
+            - name: PRAXIS_LLM_GATEWAY_SETTLEMENT_WORKER_ID
+              value: {{ required "model.settlementWorkerID is required" .Values.model.settlementWorkerID | quote }}
+            - name: PRAXIS_LLM_GATEWAY_BIND_HOST
+              value: 0.0.0.0
           ports:
             - name: http
               containerPort: 31940
@@ -52,92 +88,134 @@ spec:
             httpGet:
               path: /ready
               port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
+            {{- if eq .Values.model.database.driver "sqlite" }}
             - name: data
-              mountPath: /var/lib/domainry-model
-            - name: callers
-              mountPath: /run/config/model.json
-              subPath: model.json
+              mountPath: /var/lib/praxis-llm-gateway
+            {{- end }}
+            - name: workload-identity
+              mountPath: /run/secrets/praxis-llm-gateway/workload.key
+              subPath: private-key
               readOnly: true
-            - name: control-token
-              mountPath: /run/secrets/domainry-model-control-token
-              subPath: token
-              readOnly: true
-            - name: console-token
-              mountPath: /run/secrets/domainry-model-console-token
-              subPath: token
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
               readOnly: true
       volumes:
+        {{- if eq .Values.model.database.driver "sqlite" }}
         - name: data
           persistentVolumeClaim:
-            claimName: domainry-model
-        - name: callers
+            claimName: praxis-llm-gateway
+        {{- end }}
+        - name: workload-identity
+          secret:
+            secretName: {{ required "model.workloadIdentity.existingSecret is required" .Values.model.workloadIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "model.workloadIdentity.privateKeyKey is required" .Values.model.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: identity-trust-bundle
           configMap:
-            name: domainry-source-callers
-        - name: control-token
-          secret:
-            secretName: {{ required "model.controlToken.existingSecret is required" .Values.model.controlToken.existingSecret | quote }}
-            defaultMode: 0440
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
             items:
-              - key: {{ .Values.model.controlToken.secretKey | quote }}
-                path: token
-        - name: console-token
-          secret:
-            secretName: {{ required "model.consoleToken.existingSecret is required" .Values.model.consoleToken.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.model.consoleToken.secretKey | quote }}
-                path: token
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-model
+  name: praxis-llm-gateway
 spec:
   selector:
-    app: domainry-model
+    app: praxis-llm-gateway
   ports:
     - name: http
       port: 31940
       targetPort: http
 ---
+{{- if eq .Values.usage.database.driver "sqlite" }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: domainry-usage
+  name: praxis-llm-usage
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
       storage: {{ .Values.usage.storage }}
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-usage
+  name: praxis-llm-usage
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: domainry-usage
+      app: praxis-llm-usage
   template:
     metadata:
       labels:
-        app: domainry-usage
+        app: praxis-llm-usage
     spec:
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         fsGroup: 20000
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: usage
           image: {{ .Values.usage.image | quote }}
           env:
-            - name: DOMAINRY_USAGE_DATA_DIRECTORY
-              value: /var/lib/domainry-usage
-            - name: DOMAINRY_USAGE_CALLERS_FILE
-              value: /run/config/usage.json
-            - name: DOMAINRY_USAGE_GRANT_KEY_FILE
-              value: /run/secrets/domainry-usage-grant-key
+            - name: DATABASE_DRIVER
+              value: {{ required "usage.database.driver is required" .Values.usage.database.driver | quote }}
+            {{- if eq .Values.usage.database.driver "sqlite" }}
+            - name: APP_DB_PATH
+              value: /var/lib/praxis-llm-usage/usage.db
+            {{- else }}
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "usage.database.dsn.existingSecret is required for external databases" .Values.usage.database.dsn.existingSecret | quote }}
+                  key: {{ required "usage.database.dsn.secretKey is required" .Values.usage.database.dsn.secretKey | quote }}
+            {{- with .Values.usage.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_LLM_USAGE_DEVELOPMENT
+              value: "false"
+            - name: PRAXIS_LLM_USAGE_MANAGEMENT_ENABLED
+              value: "true"
+            - name: PRAXIS_LLM_USAGE_MANAGEMENT_ALLOWED_ORIGINS
+              value: {{ required "usage.managementOrigins is required" .Values.usage.managementOrigins | join "," | quote }}
+            - name: PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID
+              value: {{ required "usage.workloadIdentity.keyID is required" .Values.usage.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-llm-usage/workload.key
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
+            - name: PRAXIS_LLM_USAGE_BIND_HOST
+              value: 0.0.0.0
           ports:
             - name: http
               containerPort: 31941
@@ -145,105 +223,153 @@ spec:
             httpGet:
               path: /ready
               port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
+            {{- if eq .Values.usage.database.driver "sqlite" }}
             - name: data
-              mountPath: /var/lib/domainry-usage
-            - name: callers
-              mountPath: /run/config/usage.json
-              subPath: usage.json
+              mountPath: /var/lib/praxis-llm-usage
+            {{- end }}
+            - name: workload-identity
+              mountPath: /run/secrets/praxis-llm-usage/workload.key
+              subPath: private-key
               readOnly: true
-            - name: node-token
-              mountPath: /run/secrets/domainry-usage-node-token
-              subPath: token
-              readOnly: true
-            - name: console-token
-              mountPath: /run/secrets/domainry-usage-console-token
-              subPath: token
-              readOnly: true
-            - name: grant-key
-              mountPath: /run/secrets/domainry-usage-grant-key
-              subPath: key
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
               readOnly: true
       volumes:
+        {{- if eq .Values.usage.database.driver "sqlite" }}
         - name: data
           persistentVolumeClaim:
-            claimName: domainry-usage
-        - name: callers
+            claimName: praxis-llm-usage
+        {{- end }}
+        - name: workload-identity
+          secret:
+            secretName: {{ required "usage.workloadIdentity.existingSecret is required" .Values.usage.workloadIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "usage.workloadIdentity.privateKeyKey is required" .Values.usage.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: identity-trust-bundle
           configMap:
-            name: domainry-source-callers
-        - name: node-token
-          secret:
-            secretName: {{ required "usage.nodeToken.existingSecret is required" .Values.usage.nodeToken.existingSecret | quote }}
-            defaultMode: 0440
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
             items:
-              - key: {{ .Values.usage.nodeToken.secretKey | quote }}
-                path: token
-        - name: console-token
-          secret:
-            secretName: {{ required "usage.consoleToken.existingSecret is required" .Values.usage.consoleToken.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.usage.consoleToken.secretKey | quote }}
-                path: token
-        - name: grant-key
-          secret:
-            secretName: {{ required "usage.grantKey.existingSecret is required" .Values.usage.grantKey.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.usage.grantKey.secretKey | quote }}
-                path: key
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-usage
+  name: praxis-llm-usage
 spec:
-  type: NodePort
   selector:
-    app: domainry-usage
+    app: praxis-llm-usage
   ports:
     - name: http
       port: 31941
       targetPort: http
-      nodePort: {{ .Values.usage.nodePort }}
 ---
+{{- if eq .Values.secret.database.driver "sqlite" }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: domainry-secret
+  name: praxis-secret
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
       storage: {{ .Values.secret.storage }}
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-secret
+  name: praxis-secret
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: domainry-secret
+      app: praxis-secret
   template:
     metadata:
       labels:
-        app: domainry-secret
+        app: praxis-secret
     spec:
+      serviceAccountName: {{ required "secret.serviceAccountName is required" .Values.secret.serviceAccountName | quote }}
+      automountServiceAccountToken: false
       securityContext:
+        runAsNonRoot: true
         fsGroup: 20000
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: secret
           image: {{ .Values.secret.image | quote }}
           env:
-            - name: DOMAINRY_SECRET_DATA_DIRECTORY
-              value: /var/lib/domainry-secret
-            - name: DOMAINRY_SECRET_CALLERS_FILE
-              value: /run/config/secret.json
-            - name: DOMAINRY_SECRET_MASTER_KEY_FILE
-              value: /run/secrets/domainry-secret-master-key
+            - name: DATABASE_DRIVER
+              value: {{ required "secret.database.driver is required" .Values.secret.database.driver | quote }}
+            {{- if eq .Values.secret.database.driver "sqlite" }}
+            - name: APP_DB_PATH
+              value: /var/lib/praxis-secret/secret.db
+            {{- else }}
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "secret.database.dsn.existingSecret is required for external databases" .Values.secret.database.dsn.existingSecret | quote }}
+                  key: {{ required "secret.database.dsn.secretKey is required" .Values.secret.database.dsn.secretKey | quote }}
+            {{- with .Values.secret.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_AUDIENCE
+              value: praxis-secret
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_SECRET_DEVELOPMENT
+              value: "false"
+            - name: PRAXIS_SECRET_MANAGEMENT_ALLOWED_ORIGINS
+              value: {{ required "secret.managementOrigins is required" .Values.secret.managementOrigins | join "," | quote }}
+            - name: PRAXIS_SECRET_WORKLOAD_KEY_ID
+              value: {{ required "secret.workloadIdentity.keyID is required" .Values.secret.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-secret/workload.key
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
+            - name: PRAXIS_SECRET_DATA_DIRECTORY
+              value: /var/lib/praxis-secret
+            - name: PRAXIS_SECRET_FINGERPRINT_KEY_FILE
+              value: /run/secrets/praxis-secret/fingerprint.key
+            - name: PRAXIS_SECRET_KEY_PROVIDER
+              value: aws_kms
+            - name: PRAXIS_SECRET_VALUE_STORE
+              value: encrypted_database
+            - name: PRAXIS_SECRET_AWS_REGION
+              value: {{ required "secret.kms.region is required" .Values.secret.kms.region | quote }}
+            - name: PRAXIS_SECRET_AWS_ROLE_ARN
+              value: {{ required "secret.kms.roleARN is required" .Values.secret.kms.roleARN | quote }}
+            - name: PRAXIS_SECRET_AWS_WEB_IDENTITY_TOKEN_FILE
+              value: /var/run/secrets/praxis-secret/aws-web-identity-token
+            - name: PRAXIS_SECRET_KMS_ACTIVE_KEY_VERSION
+              value: {{ required "secret.kms.activeKeyVersion is required" .Values.secret.kms.activeKeyVersion | quote }}
+            - name: PRAXIS_SECRET_KMS_KEYS_JSON
+              value: {{ required "secret.kms.keysJSON is required" .Values.secret.kms.keysJSON | quote }}
+            - name: PRAXIS_SECRET_BIND_HOST
+              value: 0.0.0.0
           ports:
             - name: http
               containerPort: 31942
@@ -251,61 +377,79 @@ spec:
             httpGet:
               path: /ready
               port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
+            {{- if eq .Values.secret.database.driver "sqlite" }}
             - name: data
-              mountPath: /var/lib/domainry-secret
-            - name: callers
-              mountPath: /run/config/secret.json
-              subPath: secret.json
+              mountPath: /var/lib/praxis-secret
+            {{- end }}
+            - name: workload-identity
+              mountPath: /run/secrets/praxis-secret/workload.key
+              subPath: private-key
               readOnly: true
-            - name: node-token
-              mountPath: /run/secrets/domainry-secret-node-token
+            - name: fingerprint-key
+              mountPath: /run/secrets/praxis-secret/fingerprint.key
+              subPath: fingerprint-key
+              readOnly: true
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
+              readOnly: true
+            - name: aws-web-identity
+              mountPath: /var/run/secrets/praxis-secret/aws-web-identity-token
               subPath: token
-              readOnly: true
-            - name: console-token
-              mountPath: /run/secrets/domainry-secret-console-token
-              subPath: token
-              readOnly: true
-            - name: master-key
-              mountPath: /run/secrets/domainry-secret-master-key
-              subPath: key
               readOnly: true
       volumes:
+        {{- if eq .Values.secret.database.driver "sqlite" }}
         - name: data
           persistentVolumeClaim:
-            claimName: domainry-secret
-        - name: callers
+            claimName: praxis-secret
+        {{- end }}
+        - name: workload-identity
+          secret:
+            secretName: {{ required "secret.workloadIdentity.existingSecret is required" .Values.secret.workloadIdentity.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "secret.workloadIdentity.privateKeyKey is required" .Values.secret.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: fingerprint-key
+          secret:
+            secretName: {{ required "secret.fingerprintKey.existingSecret is required" .Values.secret.fingerprintKey.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ required "secret.fingerprintKey.secretKey is required" .Values.secret.fingerprintKey.secretKey | quote }}
+                path: fingerprint-key
+        - name: identity-trust-bundle
           configMap:
-            name: domainry-source-callers
-        - name: node-token
-          secret:
-            secretName: {{ required "secret.nodeToken.existingSecret is required" .Values.secret.nodeToken.existingSecret | quote }}
-            defaultMode: 0440
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
             items:
-              - key: {{ .Values.secret.nodeToken.secretKey | quote }}
-                path: token
-        - name: console-token
-          secret:
-            secretName: {{ required "secret.consoleToken.existingSecret is required" .Values.secret.consoleToken.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.secret.consoleToken.secretKey | quote }}
-                path: token
-        - name: master-key
-          secret:
-            secretName: {{ required "secret.masterKey.existingSecret is required" .Values.secret.masterKey.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.secret.masterKey.secretKey | quote }}
-                path: key
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
+        - name: aws-web-identity
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ required "secret.kms.tokenAudience is required" .Values.secret.kms.tokenAudience | quote }}
+                  expirationSeconds: 3600
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-secret
+  name: praxis-secret
 spec:
   selector:
-    app: domainry-secret
+    app: praxis-secret
   ports:
     - name: http
       port: 31942

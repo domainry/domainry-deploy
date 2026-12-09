@@ -1,7 +1,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: domainry-code-control
+  name: praxis-control
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
@@ -11,17 +11,18 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-code-control
+  name: praxis-control
 spec:
   replicas: {{ .Values.control.replicas }}
   selector:
     matchLabels:
-      app: domainry-code-control
+      app: praxis-control
   template:
     metadata:
       labels:
-        app: domainry-code-control
+        app: praxis-control
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: 10002
         runAsGroup: 10002
@@ -30,99 +31,97 @@ spec:
       containers:
         - name: control
           image: {{ .Values.control.image | quote }}
-          args:
-            - "--listen"
-            - "0.0.0.0:31900"
-            - "--data-dir"
-            - "/var/lib/domainry-control"
-            - "--runtime-image"
-            - {{ .Values.node.runtimeImage | quote }}
-            - "--model-endpoint"
-            - "http://domainry-model:31940"
-            - "--model-token-file"
-            - "/run/secrets/domainry-model-control-token"
-            - "--console-context-key-file"
-            - "/run/secrets/domainry-code-context-key"
-            - "--runtime-conversation-signing-key-file"
-            - "/run/secrets/domainry-runtime-conversation-signing-key"
-            - "--node-enrollment-key-file"
-            - "/run/secrets/domainry-node-enrollment-key"
-            - "--relay-public-url"
-            - {{ .Values.relay.publicUrl | quote }}
-            - "--relay-node-url"
-            - "http://domainry-code-relay:31910"
           env:
-            - name: DOMAINRY_RELAY_SHARED_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.relay.existingSecret | quote }}
-                  key: {{ .Values.relay.secretKey | quote }}
+            - name: DATABASE_DRIVER
+              value: sqlite
+            - name: APP_DB_PATH
+              value: /var/lib/praxis-control/control.db
+            - name: IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: IDENTITY_AUDIENCE
+              value: praxis-control
+            - name: PRAXIS_CONTROL_BIND_HOST
+              value: 0.0.0.0
+            - name: PRAXIS_CONTROL_DEVELOPMENT
+              value: {{ .Values.control.development | quote }}
+            - name: PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS
+              value: {{ required "control.managementOrigins is required" .Values.control.managementOrigins | join "," | quote }}
+            - name: PRAXIS_LLM_GUARD_ENDPOINT
+              value: {{ required "control.guardEndpoint is required" .Values.control.guardEndpoint | quote }}
+            - name: PRAXIS_RELAY_PUBLIC_ORIGIN
+              value: {{ required "relay.publicUrl is required" .Values.relay.publicUrl | quote }}
+            {{- if .Values.control.developmentGuardHost }}
+            - name: PRAXIS_CONTROL_DEVELOPMENT_GUARD_HOST
+              value: {{ .Values.control.developmentGuardHost | quote }}
+            {{- end }}
+            - name: PRAXIS_CONTROL_WORKLOAD_KEY_ID
+              value: {{ required "control.workloadIdentity.keyID is required" .Values.control.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE
+              value: /run/secrets/praxis-control/workload.key
+            - name: PRAXIS_NODE_ENROLLMENT_KEY_FILE
+              value: /run/secrets/praxis-control/node-enrollment.key
+            - name: PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE
+              value: /run/config/praxis-control/node-connections.json
           ports:
             - name: http
               containerPort: 31900
           volumeMounts:
             - name: data
-              mountPath: /var/lib/domainry-control
-            - name: model-control-token
-              mountPath: /run/secrets/domainry-model-control-token
-              subPath: token
-              readOnly: true
-            - name: console-context-key
-              mountPath: /run/secrets/domainry-code-context-key
-              subPath: key
-              readOnly: true
-            - name: runtime-conversation-key
-              mountPath: /run/secrets/domainry-runtime-conversation-signing-key
-              subPath: signing-key
+              mountPath: /var/lib/praxis-control
+            - name: workload-identity
+              mountPath: /run/secrets/praxis-control/workload.key
+              subPath: private-key
               readOnly: true
             - name: node-enrollment-key
-              mountPath: /run/secrets/domainry-node-enrollment-key
+              mountPath: /run/secrets/praxis-control/node-enrollment.key
               subPath: key
+              readOnly: true
+            - name: node-connection-policy
+              mountPath: /run/config/praxis-control/node-connections.json
+              subPath: {{ required "control.nodeConnectionPolicy.configMapKey is required" .Values.control.nodeConnectionPolicy.configMapKey | quote }}
               readOnly: true
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /live
               port: http
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: domainry-code-control
-        - name: model-control-token
+            claimName: praxis-control
+        - name: workload-identity
           secret:
-            secretName: {{ required "model.controlToken.existingSecret is required" .Values.model.controlToken.existingSecret | quote }}
+            secretName: {{ required "control.workloadIdentity.existingSecret is required" .Values.control.workloadIdentity.existingSecret | quote }}
             defaultMode: 0440
             items:
-              - key: {{ .Values.model.controlToken.secretKey | quote }}
-                path: token
-        - name: console-context-key
-          secret:
-            secretName: {{ required "console.contextKey.existingSecret is required" .Values.console.contextKey.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.console.contextKey.secretKey | quote }}
-                path: key
-        - name: runtime-conversation-key
-          secret:
-            secretName: {{ required "control.runtimeConversationKey.existingSecret is required" .Values.control.runtimeConversationKey.existingSecret | quote }}
-            defaultMode: 0440
-            items:
-              - key: {{ .Values.control.runtimeConversationKey.signingKey | quote }}
-                path: signing-key
+              - key: {{ required "control.workloadIdentity.privateKeyKey is required" .Values.control.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
         - name: node-enrollment-key
           secret:
             secretName: {{ required "control.nodeEnrollmentKey.existingSecret is required" .Values.control.nodeEnrollmentKey.existingSecret | quote }}
             defaultMode: 0440
             items:
-              - key: {{ .Values.control.nodeEnrollmentKey.secretKey | quote }}
+              - key: {{ required "control.nodeEnrollmentKey.secretKey is required" .Values.control.nodeEnrollmentKey.secretKey | quote }}
                 path: key
+        - name: node-connection-policy
+          configMap:
+            name: {{ required "control.nodeConnectionPolicy.existingConfigMap is required" .Values.control.nodeConnectionPolicy.existingConfigMap | quote }}
+            items:
+              - key: {{ required "control.nodeConnectionPolicy.configMapKey is required" .Values.control.nodeConnectionPolicy.configMapKey | quote }}
+                path: {{ required "control.nodeConnectionPolicy.configMapKey is required" .Values.control.nodeConnectionPolicy.configMapKey | quote }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-code-control
+  name: praxis-control
 spec:
   selector:
-    app: domainry-code-control
+    app: praxis-control
   ports:
     - name: http
       port: 31900

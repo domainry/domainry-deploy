@@ -1,51 +1,20 @@
 {{- if ne (int .Values.guard.replicas) 1 }}
-{{- fail "guard.replicas must be 1 because Guard uses one SQLite writer" }}
+{{- fail "guard.replicas must be 1 because Guard admission public-key history currently uses one persistent volume" }}
+{{- end }}
+{{- $guardDatabaseDriver := required "guard.database.driver is required" .Values.guard.database.driver | lower }}
+{{- if not (has $guardDatabaseDriver (list "sqlite" "postgres" "mysql" "tidb")) }}
+{{- fail "guard.database.driver must be sqlite, postgres, mysql, or tidb" }}
+{{- end }}
+{{- if and (eq $guardDatabaseDriver "sqlite") (empty .Values.guard.database.sqlitePath) }}
+{{- fail "guard.database.sqlitePath is required for sqlite" }}
+{{- end }}
+{{- if and (ne $guardDatabaseDriver "sqlite") (empty .Values.guard.database.dsn.existingSecret) }}
+{{- fail "guard.database.dsn.existingSecret is required for postgres, mysql, or tidb" }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: domainry-code-guard-callers
-data:
-  guard-callers.json: |
-    {
-      "contract_version": "guard-service-callers-v1",
-      "callers": [
-        {
-          "caller_id": "domainry-code-runtime",
-          "token_file": "/run/guard-auth/service-token",
-          "operations": ["evaluate", "admission"],
-          "allowed_sources": ["desktop", "web", "mobile", "agent", "automation", "integration", "api"]
-        },
-        {
-          "caller_id": "domainry-console",
-          "token_file": "/run/guard-console-auth/service-token",
-          "operations": ["evidence", "review", "feedback", "policy", "detector"]
-        }{{- if .Values.guard.evaluationGate.enabled }},
-        {
-          "caller_id": "domainry-evaluation",
-          "token_file": "/run/guard-evaluation-auth/service-token",
-          "operations": ["evaluate"],
-          "allowed_sources": ["api"]
-        }{{- end }}
-      ]
-    }
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: domainry-code-runtime-guard
-data:
-  runtime-guard.json: |
-    {
-      "endpoint": {{ printf "http://host.docker.internal:%v" .Values.guard.nodePort | quote }},
-      "serviceTokenFile": "/run/secrets/domainry-guard-service-token",
-      "conversationContextPublicKeyFile": "/run/secrets/domainry-runtime-conversation-public-key"
-    }
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: domainry-code-guard-risk-backends
+  name: praxis-llm-guard-risk-backends
 data:
   risk-backends.json: |
     {
@@ -53,7 +22,7 @@ data:
       "classifier": {
         "release_id": {{ required "guard.classifier.releaseId is required" .Values.guard.classifier.releaseId | quote }},
         "endpoint": {{ required "guard.classifier.endpoint is required" .Values.guard.classifier.endpoint | quote }},
-        "token_file": "/run/guard-prompt-injection-auth/token",
+        "token_file": "/run/secrets/praxis-llm-guard/classifier.token",
         "timeout_ms": {{ .Values.guard.classifier.timeoutMillis }},
         "required": true
       }
@@ -62,7 +31,7 @@ data:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: domainry-code-guard-data
+  name: praxis-llm-guard-data
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:
@@ -72,90 +41,116 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-code-guard
+  name: praxis-llm-guard
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: domainry-code-guard
+      app: praxis-llm-guard
   template:
     metadata:
       labels:
-        app: domainry-code-guard
+        app: praxis-llm-guard
     spec:
+      automountServiceAccountToken: false
       securityContext:
         fsGroup: 10001
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
-        - name: prepare-service-token
+        - name: prepare-admission-signing-key
           image: {{ .Values.guard.image | quote }}
           command: ["/bin/sh", "-c"]
           args:
-            - "cp /source/service-token /target/service-token && chown 10001:10001 /target/service-token && chmod 0400 /target/service-token"
+            - "cp /source/key /target/admission-signing.key && chown 10001:10001 /target/admission-signing.key && chmod 0400 /target/admission-signing.key"
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
-            - name: service-token
+            - name: admission-signing-key-source
               mountPath: /source
               readOnly: true
-            - name: prepared-service-token
+            - name: prepared-admission-signing-key
               mountPath: /target
-        - name: prepare-console-token
+        - name: prepare-workload-key
           image: {{ .Values.guard.image | quote }}
           command: ["/bin/sh", "-c"]
           args:
-            - "cp /source/service-token /target/service-token && chown 10001:10001 /target/service-token && chmod 0400 /target/service-token"
+            - "cp /source/private-key /target/workload.key && chown 10001:10001 /target/workload.key && chmod 0400 /target/workload.key"
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
-            - name: console-token
+            - name: workload-key-source
               mountPath: /source
               readOnly: true
-            - name: prepared-console-token
+            - name: prepared-workload-key
               mountPath: /target
-        {{- if .Values.guard.evaluationGate.enabled }}
-        - name: prepare-evaluation-token
+        - name: prepare-classifier-token
           image: {{ .Values.guard.image | quote }}
           command: ["/bin/sh", "-c"]
           args:
-            - "cp /source/service-token /target/service-token && chown 10001:10001 /target/service-token && chmod 0400 /target/service-token"
+            - "cp /source/token /target/classifier.token && chown 10001:10001 /target/classifier.token && chmod 0400 /target/classifier.token"
           securityContext:
             runAsUser: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
-            - name: evaluation-token
+            - name: classifier-token-source
               mountPath: /source
               readOnly: true
-            - name: prepared-evaluation-token
-              mountPath: /target
-        {{- end }}
-        - name: prepare-prompt-injection-token
-          image: {{ .Values.guard.image | quote }}
-          command: ["/bin/sh", "-c"]
-          args:
-            - "cp /source/token /target/token && chown 10001:10001 /target/token && chmod 0400 /target/token"
-          securityContext:
-            runAsUser: 0
-          volumeMounts:
-            - name: prompt-injection-token
-              mountPath: /source
-              readOnly: true
-            - name: prepared-prompt-injection-token
+            - name: prepared-classifier-token
               mountPath: /target
       containers:
         - name: guard
           image: {{ .Values.guard.image | quote }}
-          command: ["/usr/local/bin/domainry-guard"]
           env:
-            - name: DOMAINRY_GUARD_LISTEN_HOST
+            - name: DATABASE_DRIVER
+              value: {{ $guardDatabaseDriver | quote }}
+            {{- if eq $guardDatabaseDriver "sqlite" }}
+            - name: APP_DB_PATH
+              value: {{ required "guard.database.sqlitePath is required" .Values.guard.database.sqlitePath | quote }}
+            {{- else }}
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "guard.database.dsn.existingSecret is required" .Values.guard.database.dsn.existingSecret | quote }}
+                  key: {{ required "guard.database.dsn.secretKey is required" .Values.guard.database.dsn.secretKey | quote }}
+            {{- if eq $guardDatabaseDriver "postgres" }}
+            {{- with .Values.guard.database.postgresSchema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            - name: PRAXIS_LLM_GUARD_LISTEN_HOST
               value: "0.0.0.0"
-            - name: DOMAINRY_GUARD_DATA_DIR
-              value: "/var/lib/domainry-guard"
-            - name: DOMAINRY_GUARD_CALLERS_FILE
-              value: "/run/guard-config/guard-callers.json"
-            - name: DOMAINRY_GUARD_RISK_BACKENDS_FILE
-              value: "/run/guard-risk-config/risk-backends.json"
+            - name: PRAXIS_LLM_GUARD_DATA_DIR
+              value: "/var/lib/praxis-llm-guard"
+            - name: PRAXIS_LLM_GUARD_SIGNING_KEY_FILE
+              value: "/run/secrets/praxis-llm-guard/admission-signing.key"
+            - name: PRAXIS_LLM_GUARD_RISK_BACKENDS_FILE
+              value: "/run/config/praxis-llm-guard/risk-backends.json"
+            - name: PRAXIS_LLM_GUARD_MANAGEMENT_ORIGINS
+              value: {{ required "guard.managementOrigins is required" .Values.guard.managementOrigins | join "," | quote }}
+            - name: PRAXIS_LLM_GUARD_WORKLOAD_KEY_ID
+              value: {{ required "guard.workloadIdentity.keyID is required" .Values.guard.workloadIdentity.keyID | quote }}
+            - name: PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE
+              value: "/run/secrets/praxis-llm-guard/workload.key"
+            - name: PRAXIS_IDENTITY_ENDPOINT
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: PRAXIS_IDENTITY_CATALOG_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
+              value: "/run/config/praxis-identity/identity-jwks.json"
           ports:
             - name: http
               containerPort: 31930
@@ -173,88 +168,81 @@ spec:
             runAsGroup: 10001
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop: ["ALL"]
           volumeMounts:
             - name: data
-              mountPath: /var/lib/domainry-guard
-            - name: prepared-service-token
-              mountPath: /run/guard-auth
-              readOnly: true
-            - name: prepared-console-token
-              mountPath: /run/guard-console-auth
-              readOnly: true
-            {{- if .Values.guard.evaluationGate.enabled }}
-            - name: prepared-evaluation-token
-              mountPath: /run/guard-evaluation-auth
-              readOnly: true
-            {{- end }}
-            - name: caller-config
-              mountPath: /run/guard-config
-              readOnly: true
+              mountPath: /var/lib/praxis-llm-guard
             - name: risk-backend-config
-              mountPath: /run/guard-risk-config
+              mountPath: /run/config/praxis-llm-guard
               readOnly: true
-            - name: prepared-prompt-injection-token
-              mountPath: /run/guard-prompt-injection-auth
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
+              readOnly: true
+            - name: prepared-workload-key
+              mountPath: /run/secrets/praxis-llm-guard/workload.key
+              subPath: workload.key
+              readOnly: true
+            - name: prepared-classifier-token
+              mountPath: /run/secrets/praxis-llm-guard/classifier.token
+              subPath: classifier.token
+              readOnly: true
+            - name: prepared-admission-signing-key
+              mountPath: /run/secrets/praxis-llm-guard/admission-signing.key
+              subPath: admission-signing.key
               readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
-            claimName: domainry-code-guard-data
-        - name: service-token
-          secret:
-            secretName: {{ required "guard.serviceToken.existingSecret is required" .Values.guard.serviceToken.existingSecret | quote }}
-            defaultMode: 0400
-            items:
-              - key: {{ .Values.guard.serviceToken.secretKey | quote }}
-                path: service-token
-        - name: prepared-service-token
-          emptyDir: {}
-        - name: console-token
-          secret:
-            secretName: {{ required "guard.consoleToken.existingSecret is required" .Values.guard.consoleToken.existingSecret | quote }}
-            defaultMode: 0400
-            items:
-              - key: {{ .Values.guard.consoleToken.secretKey | quote }}
-                path: service-token
-        - name: prepared-console-token
-          emptyDir: {}
-        {{- if .Values.guard.evaluationGate.enabled }}
-        - name: evaluation-token
-          secret:
-            secretName: {{ required "guard.evaluationGate.token.existingSecret is required when the evaluation gate is enabled" .Values.guard.evaluationGate.token.existingSecret | quote }}
-            defaultMode: 0400
-            items:
-              - key: {{ .Values.guard.evaluationGate.token.secretKey | quote }}
-                path: service-token
-        - name: prepared-evaluation-token
-          emptyDir: {}
-        {{- end }}
-        - name: caller-config
-          configMap:
-            name: domainry-code-guard-callers
+            claimName: praxis-llm-guard-data
         - name: risk-backend-config
           configMap:
-            name: domainry-code-guard-risk-backends
-        - name: prompt-injection-token
+            name: praxis-llm-guard-risk-backends
+        - name: identity-trust-bundle
+          configMap:
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            items:
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
+        - name: workload-key-source
+          secret:
+            secretName: {{ required "guard.workloadIdentity.existingSecret is required" .Values.guard.workloadIdentity.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ required "guard.workloadIdentity.privateKeyKey is required" .Values.guard.workloadIdentity.privateKeyKey | quote }}
+                path: private-key
+        - name: admission-signing-key-source
+          secret:
+            secretName: {{ required "guard.admissionSigningKey.existingSecret is required" .Values.guard.admissionSigningKey.existingSecret | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ required "guard.admissionSigningKey.secretKey is required" .Values.guard.admissionSigningKey.secretKey | quote }}
+                path: key
+        - name: prepared-admission-signing-key
+          emptyDir: {}
+        - name: prepared-workload-key
+          emptyDir: {}
+        - name: classifier-token-source
           secret:
             secretName: {{ required "guard.classifier.token.existingSecret is required" .Values.guard.classifier.token.existingSecret | quote }}
             defaultMode: 0400
             items:
-              - key: {{ .Values.guard.classifier.token.secretKey | quote }}
+              - key: {{ required "guard.classifier.token.secretKey is required" .Values.guard.classifier.token.secretKey | quote }}
                 path: token
-        - name: prepared-prompt-injection-token
+        - name: prepared-classifier-token
           emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-code-guard
+  name: praxis-llm-guard
 spec:
   type: NodePort
   selector:
-    app: domainry-code-guard
+    app: praxis-llm-guard
   ports:
     - name: http
       port: 31930

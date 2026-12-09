@@ -2,18 +2,52 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: domainry-code-control
+  name: praxis-identity
 spec:
   podSelector:
     matchLabels:
-      app: domainry-code-control
+      app: praxis-identity
   policyTypes:
     - Ingress
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app: domainry-code-node
+              app: praxis-control
+        - podSelector:
+            matchLabels:
+              app: praxis-llm-gateway
+        - podSelector:
+            matchLabels:
+              app: domainry-console
+        - podSelector:
+            matchLabels:
+              app: praxis-llm-usage
+        - podSelector:
+            matchLabels:
+              app: praxis-secret
+      ports:
+        - protocol: TCP
+          port: 31810
+    {{ with .Values.networkPolicy.additionalIdentityIngress }}
+{{ toYaml . | nindent 4 }}
+    {{ end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-control
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-control
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: praxis-node
         - podSelector:
             matchLabels:
               app: domainry-console
@@ -54,50 +88,28 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: domainry-code-node
+  name: praxis-node
 spec:
   podSelector:
     matchLabels:
-      app: domainry-code-node
+      app: praxis-node
   policyTypes:
     - Egress
   egress:
     - to:
         - podSelector:
             matchLabels:
-              app: domainry-code-control
+              app: praxis-control
       ports:
         - protocol: TCP
           port: 31900
     - to:
         - podSelector:
             matchLabels:
-              app: domainry-code-relay
+              app: praxis-relay
       ports:
         - protocol: TCP
           port: 31910
-    - to:
-        - podSelector:
-            matchLabels:
-              app: domainry-code-guard
-      ports:
-        - protocol: TCP
-          port: 31930
-    - to:
-        - podSelector:
-            matchLabels:
-              app: domainry-secret
-      ports:
-        - protocol: TCP
-          port: 31942
-    {{- range .Values.networkPolicy.runtimeHostCidrs }}
-    - to:
-        - ipBlock:
-            cidr: {{ . | quote }}
-      ports:
-        - protocol: TCP
-          port: 31941
-    {{- end }}
     - to:
         - namespaceSelector: {}
       ports:
@@ -109,117 +121,116 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: domainry-model
+  name: praxis-llm-gateway
 spec:
   podSelector:
     matchLabels:
-      app: domainry-model
+      app: praxis-llm-gateway
   policyTypes:
     - Ingress
+  {{- if or .Values.networkPolicy.runtimeHostCidrs .Values.networkPolicy.additionalModelIngress }}
   ingress:
     - from:
-        - podSelector:
-            matchLabels:
-              app: domainry-code-control
-        - podSelector:
-            matchLabels:
-              app: domainry-console
-      ports:
-        - protocol: TCP
-          port: 31940
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: domainry-secret
-spec:
-  podSelector:
-    matchLabels:
-      app: domainry-secret
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: domainry-code-node
-        - podSelector:
-            matchLabels:
-              app: domainry-console
-      ports:
-        - protocol: TCP
-          port: 31942
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: domainry-usage
-spec:
-  podSelector:
-    matchLabels:
-      app: domainry-usage
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels:
-              app: domainry-code-node
-        - podSelector:
-            matchLabels:
-              app: domainry-console
         {{- range .Values.networkPolicy.runtimeHostCidrs }}
         - ipBlock:
             cidr: {{ . | quote }}
+        {{- end }}
+        {{- with .Values.networkPolicy.additionalModelIngress }}
+{{ toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 31940
+  {{- else }}
+  ingress: []
+  {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-secret
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-secret
+  policyTypes:
+    - Ingress
+  {{- if .Values.networkPolicy.additionalSecretIngress }}
+  ingress:
+    - from:
+        {{- with .Values.networkPolicy.additionalSecretIngress }}
+{{ toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 31942
+  {{- else }}
+  ingress: []
+  {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: praxis-llm-usage
+spec:
+  podSelector:
+    matchLabels:
+      app: praxis-llm-usage
+  policyTypes:
+    - Ingress
+  {{- if .Values.networkPolicy.additionalUsageIngress }}
+  ingress:
+    - from:
+        {{- with .Values.networkPolicy.additionalUsageIngress }}
+{{ toYaml . | nindent 8 }}
         {{- end }}
       ports:
         - protocol: TCP
           port: 31941
+  {{- else }}
+  ingress: []
+  {{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: domainry-code-guard
+  name: praxis-llm-guard
 spec:
   podSelector:
     matchLabels:
-      app: domainry-code-guard
+      app: praxis-llm-guard
   policyTypes:
     - Ingress
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app: domainry-code-node
+              app: praxis-control
         - podSelector:
             matchLabels:
-              app: domainry-console
-        {{- range .Values.networkPolicy.runtimeHostCidrs }}
-        - ipBlock:
-            cidr: {{ . | quote }}
+              app: praxis-llm-gateway
+        {{- with .Values.networkPolicy.additionalGuardIngress }}
+{{ toYaml . | nindent 8 }}
         {{- end }}
       ports:
         - protocol: TCP
           port: 31930
-    {{ with .Values.networkPolicy.additionalGuardIngress }}
-{{ toYaml . | nindent 4 }}
-    {{ end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: domainry-code-relay
+  name: praxis-relay
 spec:
   podSelector:
     matchLabels:
-      app: domainry-code-relay
+      app: praxis-relay
   policyTypes:
     - Ingress
   ingress:
     - from:
         - podSelector:
             matchLabels:
-              app: domainry-code-node
+              app: praxis-node
       ports:
         - protocol: TCP
           port: 31910

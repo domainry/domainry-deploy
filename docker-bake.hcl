@@ -3,66 +3,72 @@ variable "VERSION" {
 }
 
 group "default" {
-  targets = ["control", "guard", "model", "node", "console", "relay", "runtime", "secret", "usage"]
+  targets = ["identity", "control", "guard", "model", "node", "console", "relay", "runtime", "secret", "usage"]
+}
+
+target "identity" {
+  context = "../praxis-identity"
+  dockerfile = "deploy/Containerfile"
+  tags = ["ghcr.io/domainry/praxis-identity:${VERSION}"]
 }
 
 target "guard" {
-  context = "../domainry-guard"
+  context = "../praxis-llm-guard"
   dockerfile = "deploy/Containerfile"
-  tags = ["ghcr.io/domainry/guard:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-llm-guard:${VERSION}"]
 }
 
 target "control" {
-  context = "../domainry-code-control"
+  context = "../praxis-control"
   dockerfile = "deploy/Containerfile"
-  tags = ["ghcr.io/domainry/code-control:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-control:${VERSION}"]
 }
 
 target "model" {
-  context = "../domainry-model"
+  context = "../praxis-llm-gateway"
   dockerfile = "Containerfile"
-  tags = ["ghcr.io/domainry/model:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-llm-gateway:${VERSION}"]
 }
 
 target "node" {
-  context = "../domainry-code-node"
+  context = "../praxis-node"
   dockerfile = "deploy/Containerfile"
-  tags = ["ghcr.io/domainry/code-node:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-node:${VERSION}"]
 }
 
 target "console" {
-  context = "../domainry-console"
+  context = "../praxis-console"
   dockerfile = "Containerfile"
   secret = ["id=github_token,env=GITHUB_TOKEN"]
   args = {
-    DOMAINRY_CONSOLE_VERSION = "${VERSION}"
+    PRAXIS_CONSOLE_VERSION = "${VERSION}"
   }
-  tags = ["ghcr.io/domainry/console:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-console:${VERSION}"]
 }
 
 target "relay" {
-  context = "../domainry-code-relay"
+  context = "../praxis-relay"
   dockerfile = "deploy/Containerfile"
-  tags = ["ghcr.io/domainry/code-relay:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-relay:${VERSION}"]
 }
 
 target "runtime" {
-  context = "../domainry-code"
+  context = "../praxis-code"
   dockerfile = "deploy/runtime/Containerfile"
   args = {
-    DOMAINRY_CODE_VERSION = "${VERSION}"
+    PRAXIS_CODE_VERSION = "${VERSION}"
   }
-  tags = ["ghcr.io/domainry/code-runtime:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-code-runtime:${VERSION}"]
 }
 
 target "secret" {
-  context = "../domainry-secret"
+  context = "../praxis-secret"
   dockerfile = "Containerfile"
-  tags = ["ghcr.io/domainry/secret:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-secret:${VERSION}"]
 }
 
 target "usage" {
-  context = "../domainry-usage"
+  context = "../praxis-llm-usage"
   dockerfile = "Containerfile"
-  tags = ["ghcr.io/domainry/usage:${VERSION}"]
+  tags = ["ghcr.io/domainry/praxis-llm-usage:${VERSION}"]
 }

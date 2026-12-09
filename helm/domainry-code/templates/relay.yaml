@@ -1,44 +1,58 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: domainry-code-relay
+  name: praxis-relay
 spec:
   replicas: {{ .Values.relay.replicas }}
   selector:
     matchLabels:
-      app: domainry-code-relay
+      app: praxis-relay
   template:
     metadata:
       labels:
-        app: domainry-code-relay
+        app: praxis-relay
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: relay
           image: {{ .Values.relay.image | quote }}
           args:
             - "--listen"
             - "0.0.0.0:31910"
-          env:
-            - name: DOMAINRY_RELAY_SHARED_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.relay.existingSecret | quote }}
-                  key: {{ .Values.relay.secretKey | quote }}
+            - "--public-origin"
+            - {{ required "relay.publicUrl is required" .Values.relay.publicUrl | quote }}
+            - "--identity-issuer"
+            - {{ required "relay.identityIssuer is required" .Values.relay.identityIssuer | quote }}
+            - "--identity-trust-bundle"
+            - "/run/praxis/identity-jwks.json"
           ports:
             - name: http
               containerPort: 31910
+          volumeMounts:
+            - name: identity-trust-bundle
+              mountPath: /run/praxis/identity-jwks.json
+              subPath: identity-jwks.json
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /health
               port: http
+      volumes:
+        - name: identity-trust-bundle
+          configMap:
+            name: {{ required "relay.identityTrustBundle.existingConfigMap is required" .Values.relay.identityTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "relay.identityTrustBundle.configMapKey is required" .Values.relay.identityTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: domainry-code-relay
+  name: praxis-relay
 spec:
   selector:
-    app: domainry-code-relay
+    app: praxis-relay
   ports:
     - name: http
       port: 31910

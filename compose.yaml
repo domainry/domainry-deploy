@@ -1,19 +1,72 @@
 services:
-  guard:
-    image: ${DOMAINRY_GUARD_IMAGE}
+  identity:
+    image: ${PRAXIS_IDENTITY_IMAGE}
     restart: unless-stopped
-    ports:
-      - "0.0.0.0:31930:31930"
     environment:
-      DOMAINRY_GUARD_CALLERS_FILE: /run/config/domainry-guard-callers.json
-      DOMAINRY_GUARD_RISK_BACKENDS_FILE: /run/config/domainry-guard-risk-backends.json
+      APP_ENV: development
+      HTTP_BIND_HOST: 0.0.0.0
+      PORT: 31810
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-identity/identity.db
+      AUTH_ISSUER: http://localhost:31810
+      AUTH_AUDIENCE: domainry-runtime
+      AUTH_DEFAULT_PASSWORD: Domainry!123
+      AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED: "false"
+      IDENTITY_TENANT_ID: tenant-default
+      IDENTITY_BROWSER_RETURN_URLS: http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback
+      CORS_ALLOWED_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+      PRAXIS_IDENTITY_TENANT_ID: tenant-default
+      PRAXIS_IDENTITY_INITIAL_ORGANIZATION_ID: organization-default
+      PRAXIS_IDENTITY_INITIAL_ORGANIZATION_CODE: DEFAULT
+      PRAXIS_IDENTITY_INITIAL_ORGANIZATION_NAME: Default Organization
+      PRAXIS_IDENTITY_INITIAL_ADMIN_USER_ID: user-admin
+      PRAXIS_IDENTITY_INITIAL_ADMIN_LOGIN: admin@example.com
+      PRAXIS_IDENTITY_INITIAL_ADMIN_NAME: Administrator
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_RUNTIME_SIGNING_KEY_FILE: /run/secrets/praxis-identity/runtime-signing-key
+      PRAXIS_SERVICE_WORKLOADS_FILE: /run/config/praxis-identity/service-workloads.json
+      PRAXIS_IDENTITY_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+    ports:
+      - "127.0.0.1:31810:31810"
     volumes:
-      - guard-data:/var/lib/domainry-guard
-      - ./guard-callers.runtime.json:/run/config/domainry-guard-callers.json:ro
-      - ./guard-risk-backends.runtime.json:/run/config/domainry-guard-risk-backends.json:ro
-      - ${DOMAINRY_GUARD_SERVICE_TOKEN_FILE:?set DOMAINRY_GUARD_SERVICE_TOKEN_FILE}:/run/secrets/domainry-guard-service-token:ro
-      - ${DOMAINRY_GUARD_CONSOLE_TOKEN_FILE:?set DOMAINRY_GUARD_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-guard-console-token:ro
-      - ${DOMAINRY_GUARD_PROMPT_INJECTION_TOKEN_FILE:?set DOMAINRY_GUARD_PROMPT_INJECTION_TOKEN_FILE}:/run/secrets/domainry-guard-prompt-injection-model-token:ro
+      - identity-data:/var/lib/praxis-identity
+      - ${PRAXIS_IDENTITY_SIGNING_KEY_FILE:?set PRAXIS_IDENTITY_SIGNING_KEY_FILE}:/run/secrets/praxis-identity/runtime-signing-key:ro
+      - ${PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE:?set PRAXIS_IDENTITY_SERVICE_WORKLOADS_FILE}:/run/config/praxis-identity/service-workloads.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31810/ready"]
+      interval: 10s
+      timeout: 2s
+      retries: 12
+
+  guard:
+    image: ${PRAXIS_LLM_GUARD_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      identity:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:31930:31930"
+    environment:
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-llm-guard/guard.db
+      PRAXIS_LLM_GUARD_LISTEN_HOST: 0.0.0.0
+      PRAXIS_LLM_GUARD_DATA_DIR: /var/lib/praxis-llm-guard
+      PRAXIS_LLM_GUARD_SIGNING_KEY_FILE: /run/secrets/praxis-llm-guard/admission-signing.key
+      PRAXIS_LLM_GUARD_RISK_BACKENDS_FILE: /run/config/praxis-llm-guard/risk-backends.json
+      PRAXIS_LLM_GUARD_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+      PRAXIS_LLM_GUARD_DEVELOPMENT_HTTP_HOSTS: identity
+      PRAXIS_LLM_GUARD_WORKLOAD_KEY_ID: ${PRAXIS_LLM_GUARD_WORKLOAD_KEY_ID:?set PRAXIS_LLM_GUARD_WORKLOAD_KEY_ID}
+      PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-llm-guard/workload.key
+      PRAXIS_IDENTITY_ENDPOINT: http://identity:31810
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+    volumes:
+      - guard-data:/var/lib/praxis-llm-guard
+      - ./guard-risk-backends.runtime.json:/run/config/praxis-llm-guard/risk-backends.json:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
+      - ${PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_LLM_GUARD_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-llm-guard/workload.key:ro
+      - ${PRAXIS_LLM_GUARD_SIGNING_KEY_FILE:?set PRAXIS_LLM_GUARD_SIGNING_KEY_FILE}:/run/secrets/praxis-llm-guard/admission-signing.key:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31930/ready"]
       interval: 10s
@@ -21,15 +74,21 @@ services:
       retries: 6
 
   relay:
-    image: ${DOMAINRY_RELAY_IMAGE}
+    image: ${PRAXIS_RELAY_IMAGE}
     command:
       - "--listen"
       - "0.0.0.0:31910"
+      - "--public-origin"
+      - "${PRAXIS_RELAY_PUBLIC_ORIGIN:?set PRAXIS_RELAY_PUBLIC_ORIGIN}"
+      - "--identity-issuer"
+      - "${PRAXIS_IDENTITY_RUNTIME_ISSUER:?set PRAXIS_IDENTITY_RUNTIME_ISSUER}"
+      - "--identity-trust-bundle"
+      - "/run/praxis/identity-jwks.json"
     restart: unless-stopped
-    environment:
-      DOMAINRY_RELAY_SHARED_SECRET: ${DOMAINRY_RELAY_SHARED_SECRET:?set DOMAINRY_RELAY_SHARED_SECRET}
     ports:
       - "0.0.0.0:31910:31910"
+    volumes:
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/praxis/identity-jwks.json:ro
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31910/health"]
       interval: 10s
@@ -37,16 +96,48 @@ services:
       retries: 6
 
   model:
-    image: ${DOMAINRY_MODEL_IMAGE}
+    container_name: praxis-model-development
+    image: ${PRAXIS_LLM_GATEWAY_IMAGE}
     restart: unless-stopped
     environment:
-      DOMAINRY_MODEL_DATA_DIRECTORY: /var/lib/domainry-model
-      DOMAINRY_MODEL_CALLERS_FILE: /run/config/domainry-model-callers.json
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-llm-gateway/gateway.db
+      IDENTITY_ENDPOINT: http://identity:31810
+      IDENTITY_ISSUER: http://localhost:31810
+      IDENTITY_AUDIENCE: praxis-llm-gateway
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT: "true"
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT_SECRET_HOST: secret
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT_USAGE_HOST: usage
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT_GUARD_HOST: guard
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT_PUBLIC_HOST: praxis-model
+      PRAXIS_LLM_GATEWAY_MANAGEMENT_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+      PRAXIS_LLM_GATEWAY_WORKLOAD_KEY_ID: ${PRAXIS_LLM_GATEWAY_WORKLOAD_KEY_ID:?set PRAXIS_LLM_GATEWAY_WORKLOAD_KEY_ID}
+      PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-llm-gateway/workload.key
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+      PRAXIS_SECRET_ENDPOINT: http://secret:31942
+      PRAXIS_LLM_USAGE_ENDPOINT: http://usage:31941
+      PRAXIS_LLM_GUARD_ENDPOINT: http://guard:31930
+      PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN: http://praxis-model:31940
+      PRAXIS_LLM_GATEWAY_SETTLEMENT_WORKER_ID: docker-local-gateway-1
+      PRAXIS_LLM_GATEWAY_BIND_HOST: 0.0.0.0
+    ports:
+      - "0.0.0.0:31940:31940"
     volumes:
-      - model-data:/var/lib/domainry-model
-      - ./model-callers.runtime.json:/run/config/domainry-model-callers.json:ro
-      - ${DOMAINRY_MODEL_CONTROL_TOKEN_FILE:?set DOMAINRY_MODEL_CONTROL_TOKEN_FILE}:/run/secrets/domainry-model-control-token:ro
-      - ${DOMAINRY_MODEL_CONSOLE_TOKEN_FILE:?set DOMAINRY_MODEL_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-model-console-token:ro
+      - model-data:/var/lib/praxis-llm-gateway
+      - ${PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-llm-gateway/workload.key:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
+    depends_on:
+      identity:
+        condition: service_healthy
+      usage:
+        condition: service_healthy
+      secret:
+        condition: service_healthy
+      guard:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31940/ready"]
       interval: 10s
@@ -54,20 +145,32 @@ services:
       retries: 6
 
   usage:
-    image: ${DOMAINRY_USAGE_IMAGE}
+    image: ${PRAXIS_LLM_USAGE_IMAGE}
     restart: unless-stopped
     environment:
-      DOMAINRY_USAGE_DATA_DIRECTORY: /var/lib/domainry-usage
-      DOMAINRY_USAGE_CALLERS_FILE: /run/config/domainry-usage-callers.json
-      DOMAINRY_USAGE_GRANT_KEY_FILE: /run/secrets/domainry-usage-grant-key
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-llm-usage/usage.db
+      IDENTITY_ENDPOINT: http://identity:31810
+      IDENTITY_ISSUER: http://localhost:31810
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
+      PRAXIS_LLM_USAGE_DEVELOPMENT: "true"
+      PRAXIS_LLM_USAGE_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_LLM_USAGE_MANAGEMENT_ENABLED: "true"
+      PRAXIS_LLM_USAGE_MANAGEMENT_ALLOWED_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+      PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID: ${PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID:?set PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID}
+      PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-llm-usage/workload.key
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+      PRAXIS_LLM_USAGE_BIND_HOST: 0.0.0.0
     ports:
       - "0.0.0.0:31941:31941"
     volumes:
-      - usage-data:/var/lib/domainry-usage
-      - ./usage-callers.runtime.json:/run/config/domainry-usage-callers.json:ro
-      - ${DOMAINRY_USAGE_NODE_TOKEN_FILE:?set DOMAINRY_USAGE_NODE_TOKEN_FILE}:/run/secrets/domainry-usage-node-token:ro
-      - ${DOMAINRY_USAGE_CONSOLE_TOKEN_FILE:?set DOMAINRY_USAGE_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-usage-console-token:ro
-      - ${DOMAINRY_USAGE_GRANT_KEY_FILE:?set DOMAINRY_USAGE_GRANT_KEY_FILE}:/run/secrets/domainry-usage-grant-key:ro
+      - usage-data:/var/lib/praxis-llm-usage
+      - ${PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-llm-usage/workload.key:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
+    depends_on:
+      identity:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31941/ready"]
       interval: 10s
@@ -75,18 +178,35 @@ services:
       retries: 6
 
   secret:
-    image: ${DOMAINRY_SECRET_IMAGE}
+    image: ${PRAXIS_SECRET_IMAGE}
     restart: unless-stopped
     environment:
-      DOMAINRY_SECRET_DATA_DIRECTORY: /var/lib/domainry-secret
-      DOMAINRY_SECRET_CALLERS_FILE: /run/config/domainry-secret-callers.json
-      DOMAINRY_SECRET_MASTER_KEY_FILE: /run/secrets/domainry-secret-master-key
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-secret/secret.db
+      IDENTITY_ENDPOINT: http://identity:31810
+      IDENTITY_ISSUER: http://localhost:31810
+      IDENTITY_AUDIENCE: praxis-secret
+      PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
+      PRAXIS_SECRET_DEVELOPMENT: "true"
+      PRAXIS_SECRET_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_SECRET_MANAGEMENT_ALLOWED_ORIGINS: http://localhost:31800,http://127.0.0.1:31800
+      PRAXIS_SECRET_WORKLOAD_KEY_ID: ${PRAXIS_SECRET_WORKLOAD_KEY_ID:?set PRAXIS_SECRET_WORKLOAD_KEY_ID}
+      PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-secret/workload.key
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+      PRAXIS_SECRET_DATA_DIRECTORY: /var/lib/praxis-secret
+      PRAXIS_SECRET_KEY_PROVIDER: local
+      PRAXIS_SECRET_VALUE_STORE: encrypted_database
+      PRAXIS_SECRET_BIND_HOST: 0.0.0.0
+    ports:
+      - "0.0.0.0:31942:31942"
     volumes:
-      - secret-data:/var/lib/domainry-secret
-      - ./secret-callers.runtime.json:/run/config/domainry-secret-callers.json:ro
-      - ${DOMAINRY_SECRET_NODE_TOKEN_FILE:?set DOMAINRY_SECRET_NODE_TOKEN_FILE}:/run/secrets/domainry-secret-node-token:ro
-      - ${DOMAINRY_SECRET_CONSOLE_TOKEN_FILE:?set DOMAINRY_SECRET_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-secret-console-token:ro
-      - ${DOMAINRY_SECRET_MASTER_KEY_FILE:?set DOMAINRY_SECRET_MASTER_KEY_FILE}:/run/secrets/domainry-secret-master-key:ro
+      - secret-data:/var/lib/praxis-secret
+      - ${PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-secret/workload.key:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
+    depends_on:
+      identity:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31942/ready"]
       interval: 10s
@@ -94,55 +214,49 @@ services:
       retries: 6
 
   control:
-    image: ${DOMAINRY_CONTROL_IMAGE}
-    command:
-      - "--listen"
-      - "0.0.0.0:31900"
-      - "--data-dir"
-      - "/var/lib/domainry-control"
-      - "--runtime-image"
-      - "${DOMAINRY_RUNTIME_IMAGE}"
-      - "--model-endpoint"
-      - "http://model:31940"
-      - "--model-token-file"
-      - "/run/secrets/domainry-model-control-token"
-      - "--console-context-key-file"
-      - "/run/secrets/domainry-code-context-key"
-      - "--runtime-conversation-signing-key-file"
-      - "/run/secrets/domainry-runtime-conversation-signing-key"
-      - "--node-enrollment-key-file"
-      - "/run/secrets/domainry-node-enrollment-key"
-      - "--relay-public-url"
-      - "${DOMAINRY_RELAY_PUBLIC_URL:-http://127.0.0.1:31910}"
-      - "--relay-node-url"
-      - "http://relay:31910"
+    image: ${PRAXIS_CONTROL_IMAGE}
     restart: unless-stopped
     environment:
-      DOMAINRY_RELAY_SHARED_SECRET: ${DOMAINRY_RELAY_SHARED_SECRET:?set DOMAINRY_RELAY_SHARED_SECRET}
+      DATABASE_DRIVER: sqlite
+      APP_DB_PATH: /var/lib/praxis-control/control.db
+      IDENTITY_ENDPOINT: http://identity:31810
+      IDENTITY_ISSUER: http://localhost:31810
+      IDENTITY_AUDIENCE: praxis-control
+      PRAXIS_CONTROL_BIND_HOST: 0.0.0.0
+      PRAXIS_CONTROL_DEVELOPMENT: "true"
+      PRAXIS_CONTROL_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_CONTROL_DEVELOPMENT_GUARD_HOST: guard
+      PRAXIS_LLM_GUARD_ENDPOINT: http://guard:31930
+      PRAXIS_RELAY_PUBLIC_ORIGIN: ${PRAXIS_RELAY_PUBLIC_ORIGIN:?set PRAXIS_RELAY_PUBLIC_ORIGIN}
+      PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS: ${PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS:?set PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS}
+      PRAXIS_CONTROL_WORKLOAD_KEY_ID: ${PRAXIS_CONTROL_WORKLOAD_KEY_ID:?set PRAXIS_CONTROL_WORKLOAD_KEY_ID}
+      PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-control/workload.key
+      PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
+      PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE: /run/config/praxis-control/node-connections.json
+    volumes:
+      - control-data:/var/lib/praxis-control
+      - ${PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-control/workload.key:ro
+      - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-control/node-enrollment.key:ro
+      - ./control-node-connections.compose.json:/run/config/praxis-control/node-connections.json:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    volumes:
-      - control-data:/var/lib/domainry-control
-      - ${DOMAINRY_MODEL_CONTROL_TOKEN_FILE:?set DOMAINRY_MODEL_CONTROL_TOKEN_FILE}:/run/secrets/domainry-model-control-token:ro
-      - ${DOMAINRY_CODE_CONTEXT_KEY_FILE:?set DOMAINRY_CODE_CONTEXT_KEY_FILE}:/run/secrets/domainry-code-context-key:ro
-      - ${DOMAINRY_RUNTIME_CONVERSATION_SIGNING_KEY_FILE:?set DOMAINRY_RUNTIME_CONVERSATION_SIGNING_KEY_FILE}:/run/secrets/domainry-runtime-conversation-signing-key:ro
-      - ${DOMAINRY_NODE_ENROLLMENT_KEY_FILE:?set DOMAINRY_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/domainry-node-enrollment-key:ro
     depends_on:
-      relay:
+      identity:
         condition: service_healthy
-      model:
+      guard:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31900/health"]
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:31900/ready"]
       interval: 10s
       timeout: 2s
       retries: 6
 
   console:
-    image: ${DOMAINRY_CONSOLE_IMAGE}
+    image: ${PRAXIS_CONSOLE_IMAGE}
     restart: unless-stopped
     environment:
       APP_ENV: development
+      IDENTITY_AUDIENCE: domainry-console
       PORT: 31800
       HTTP_BIND_HOST: 0.0.0.0
       APP_DB_PATH: /app/data/console.db
@@ -156,42 +270,17 @@ services:
       INITIAL_TENANT_ADMIN_LOGIN_ID: admin@example.com
       INITIAL_TENANT_ADMIN_NAME: Administrator
       INITIAL_TENANT_CREDENTIAL_FILE: /app/data/initial-tenant-credential.json
-      DOMAINRY_CODE_CONTROL_ENDPOINT: http://control:31900
-      DOMAINRY_CODE_CONTEXT_KEY_FILE: /run/secrets/domainry-code-context-key
-      DOMAINRY_GUARD_ENDPOINT: http://guard:31930
-      DOMAINRY_GUARD_TOKEN_FILE: /run/secrets/domainry-guard-console-token
-      DOMAINRY_MODEL_ENDPOINT: http://model:31940
-      DOMAINRY_MODEL_TOKEN_FILE: /run/secrets/domainry-model-console-token
-      DOMAINRY_USAGE_ENDPOINT: http://usage:31941
-      DOMAINRY_USAGE_TOKEN_FILE: /run/secrets/domainry-usage-console-token
-      DOMAINRY_SECRET_ENDPOINT: http://secret:31942
-      DOMAINRY_SECRET_TOKEN_FILE: /run/secrets/domainry-secret-console-token
       DOMAINRY_MONITORING_ENDPOINT: ${DOMAINRY_MONITORING_ENDPOINT:-http://host.docker.internal:8090}
       DOMAINRY_CODE_SESSION_PUBLIC_URL: ${DOMAINRY_CODE_SESSION_PUBLIC_URL:-http://localhost:31800/}
       IDENTITY_BROWSER_RETURN_URLS: ${DOMAINRY_CONSOLE_BROWSER_RETURN_URLS:-http://localhost:31800/auth/callback,http://127.0.0.1:31800/auth/callback}
-      IDENTITY_GLOBAL_APPLICATION_SERVICE_CREDENTIALS: "domainry-runtime#code-events=${DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL:?set DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL}"
-      IDENTITY_GLOBAL_APPLICATION_SERVICE_POLICIES: "domainry-runtime=audience:domainry-console|grant:console.code_events.publish"
     ports:
       - "0.0.0.0:31800:31800"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - console-data:/app/data
-      - ${DOMAINRY_CODE_CONTEXT_KEY_FILE:?set DOMAINRY_CODE_CONTEXT_KEY_FILE}:/run/secrets/domainry-code-context-key:ro
-      - ${DOMAINRY_GUARD_CONSOLE_TOKEN_FILE:?set DOMAINRY_GUARD_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-guard-console-token:ro
-      - ${DOMAINRY_MODEL_CONSOLE_TOKEN_FILE:?set DOMAINRY_MODEL_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-model-console-token:ro
-      - ${DOMAINRY_USAGE_CONSOLE_TOKEN_FILE:?set DOMAINRY_USAGE_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-usage-console-token:ro
-      - ${DOMAINRY_SECRET_CONSOLE_TOKEN_FILE:?set DOMAINRY_SECRET_CONSOLE_TOKEN_FILE}:/run/secrets/domainry-secret-console-token:ro
     depends_on:
       control:
-        condition: service_healthy
-      guard:
-        condition: service_healthy
-      model:
-        condition: service_healthy
-      usage:
-        condition: service_healthy
-      secret:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:31800/ready"]
@@ -200,14 +289,16 @@ services:
       retries: 6
 
   node:
-    image: ${DOMAINRY_NODE_IMAGE}
+    image: ${PRAXIS_NODE_IMAGE}
     command:
       - "--data-dir"
-      - "/var/lib/domainry-node"
+      - "/var/lib/praxis-node"
+      - "--node-id"
+      - "node-docker-local"
       - "--control-url"
       - "http://control:31900"
       - "--control-enrollment-key-file"
-      - "/run/secrets/domainry-node-enrollment-key"
+      - "/run/secrets/praxis-node-enrollment-key"
       - "--placement"
       - "enterprise"
       - "--enterprise-site-id"
@@ -215,54 +306,39 @@ services:
       - "--enterprise-network-zone"
       - "private"
       - "--runtime-bind-address"
-      - "0.0.0.0"
+      - "127.0.0.1"
       - "--runtime-advertise-host"
       - "127.0.0.1"
       - "--runtime-control-advertise-host"
       - "host.docker.internal"
-      - "--runtime-guard-file"
-      - "/run/config/domainry-runtime-guard.json"
-      - "--runtime-notification-file"
-      - "/run/config/domainry-runtime-notification.json"
-      - "--secret-endpoint"
-      - "http://secret:31942"
-      - "--secret-token-file"
-      - "/run/secrets/domainry-secret-node-token"
-      - "--usage-endpoint"
-      - "http://host.docker.internal:31941"
-      - "--usage-token-file"
-      - "/run/secrets/domainry-usage-node-token"
+      - "--runtime-admission-trust-bundle-file"
+      - "/run/config/praxis-llm-guard/admission-trust-bundle.json"
+      - "--runtime-egress-broker-image"
+      - "${PRAXIS_RUNTIME_EGRESS_BROKER_IMAGE:?set PRAXIS_RUNTIME_EGRESS_BROKER_IMAGE to an immutable image digest}"
+      - "--runtime-egress-destination"
+      - "api.openai.com"
+      - "--runtime-development-gateway-container"
+      - "praxis-model-development"
     restart: unless-stopped
     environment:
-      DOMAINRY_WORKSPACE_VOLUME_DRIVER: ${DOMAINRY_WORKSPACE_VOLUME_DRIVER:-}
-      DOMAINRY_WORKSPACE_VOLUME_QUOTA_OPTION: ${DOMAINRY_WORKSPACE_VOLUME_QUOTA_OPTION:-}
-      DOMAINRY_WORKSPACE_VOLUME_OPTIONS: ${DOMAINRY_WORKSPACE_VOLUME_OPTIONS:-[]}
+      PRAXIS_WORKSPACE_VOLUME_DRIVER: ${PRAXIS_WORKSPACE_VOLUME_DRIVER:-}
+      PRAXIS_WORKSPACE_VOLUME_QUOTA_OPTION: ${PRAXIS_WORKSPACE_VOLUME_QUOTA_OPTION:-}
+      PRAXIS_WORKSPACE_VOLUME_OPTIONS: ${PRAXIS_WORKSPACE_VOLUME_OPTIONS:-[]}
     depends_on:
-      console:
-        condition: service_healthy
       control:
         condition: service_healthy
-      guard:
-        condition: service_healthy
-      usage:
-        condition: service_healthy
-      secret:
+      model:
         condition: service_healthy
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - node-data:/var/lib/domainry-node
+      - node-data:/var/lib/praxis-node
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${DOMAINRY_RUNTIME_GUARD_FILE:?set DOMAINRY_RUNTIME_GUARD_FILE}:/run/config/domainry-runtime-guard.json:ro
-      - ${DOMAINRY_RUNTIME_NOTIFICATION_FILE:?set DOMAINRY_RUNTIME_NOTIFICATION_FILE}:/run/config/domainry-runtime-notification.json:ro
-      - ${DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL_FILE:?set DOMAINRY_RUNTIME_CODE_EVENT_CREDENTIAL_FILE}:/run/secrets/domainry-runtime-code-event-credential:ro
-      - ${DOMAINRY_GUARD_SERVICE_TOKEN_FILE:?set DOMAINRY_GUARD_SERVICE_TOKEN_FILE}:/run/secrets/domainry-guard-service-token:ro
-      - ${DOMAINRY_RUNTIME_CONVERSATION_PUBLIC_KEY_FILE:?set DOMAINRY_RUNTIME_CONVERSATION_PUBLIC_KEY_FILE}:/run/secrets/domainry-runtime-conversation-public-key:ro
-      - ${DOMAINRY_SECRET_NODE_TOKEN_FILE:?set DOMAINRY_SECRET_NODE_TOKEN_FILE}:/run/secrets/domainry-secret-node-token:ro
-      - ${DOMAINRY_USAGE_NODE_TOKEN_FILE:?set DOMAINRY_USAGE_NODE_TOKEN_FILE}:/run/secrets/domainry-usage-node-token:ro
-      - ${DOMAINRY_NODE_ENROLLMENT_KEY_FILE:?set DOMAINRY_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/domainry-node-enrollment-key:ro
+      - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-node-enrollment-key:ro
+      - ${PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE:?set PRAXIS_RUNTIME_ADMISSION_TRUST_BUNDLE_FILE}:/run/config/praxis-llm-guard/admission-trust-bundle.json:ro
 
 volumes:
+  identity-data:
   guard-data:
   control-data:
   node-data:

@@ -1,5 +1,0 @@
-services:
-  guard:
-    volumes:
-      - ./guard-callers.evaluation.json:/run/config/domainry-guard-callers.json:ro
-      - ${DOMAINRY_GUARD_EVALUATION_TOKEN_FILE:?set DOMAINRY_GUARD_EVALUATION_TOKEN_FILE}:/run/secrets/domainry-guard-evaluation-token:ro

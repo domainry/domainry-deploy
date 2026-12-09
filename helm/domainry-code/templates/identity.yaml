@@ -1,0 +1,198 @@
+{{- if eq .Values.identity.database.driver "sqlite" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: praxis-identity
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.identity.storage }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: praxis-identity
+spec:
+  replicas: {{ .Values.identity.replicas }}
+  selector:
+    matchLabels:
+      app: praxis-identity
+  template:
+    metadata:
+      labels:
+        app: praxis-identity
+    spec:
+      securityContext:
+        runAsUser: 10007
+        runAsGroup: 10007
+        fsGroup: 10007
+        fsGroupChangePolicy: OnRootMismatch
+      initContainers:
+        - name: prepare-private-files
+          image: {{ .Values.identity.image | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - >-
+              umask 077;
+              cp /source/auth-default-password /prepared/auth-default-password;
+              cp /source/auth-jwt-secret /prepared/auth-jwt-secret;
+              cp /source/identity-data-secret-key /prepared/identity-data-secret-key;
+              cp /source/identity-operations-token /prepared/identity-operations-token;
+              cp /source/runtime-signing-key /prepared/runtime-signing-key;
+              chmod 0600 /prepared/*
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: production-secret-source
+              mountPath: /source
+              readOnly: true
+            - name: private-files
+              mountPath: /prepared
+      containers:
+        - name: identity
+          image: {{ .Values.identity.image | quote }}
+          env:
+            - name: APP_ENV
+              value: production
+            - name: HTTP_BIND_HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: "31810"
+            - name: DATABASE_DRIVER
+              value: {{ required "identity.database.driver is required" .Values.identity.database.driver | quote }}
+            {{- if eq .Values.identity.database.driver "sqlite" }}
+            - name: APP_DB_PATH
+              value: /var/lib/praxis-identity/identity.db
+            {{- else }}
+            - name: DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "identity.database.dsn.existingSecret is required for external databases" .Values.identity.database.dsn.existingSecret | quote }}
+                  key: {{ .Values.identity.database.dsn.secretKey | quote }}
+            {{- with .Values.identity.database.schema }}
+            - name: DATABASE_SCHEMA
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            - name: AUTH_ISSUER
+              value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
+            - name: AUTH_AUDIENCE
+              value: domainry-runtime
+            - name: AUTH_DEFAULT_PASSWORD_FILE
+              value: /run/secrets/praxis-identity/auth-default-password
+            - name: AUTH_INITIAL_CREDENTIAL_ROTATION_REQUIRED
+              value: "true"
+            - name: AUTH_JWT_SECRET_FILE
+              value: /run/secrets/praxis-identity/auth-jwt-secret
+            - name: AUTH_JWT_ACTIVE_KID
+              value: {{ required "identity.keyIDs.authJWT is required" .Values.identity.keyIDs.authJWT | quote }}
+            - name: IDENTITY_DATA_SECRET_KEY_FILE
+              value: /run/secrets/praxis-identity/identity-data-secret-key
+            - name: IDENTITY_DATA_ACTIVE_KEY_ID
+              value: {{ required "identity.keyIDs.identityData is required" .Values.identity.keyIDs.identityData | quote }}
+            - name: IDENTITY_OPERATIONS_ACCESS_TOKEN_FILE
+              value: /run/secrets/praxis-identity/identity-operations-token
+            - name: IDENTITY_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: IDENTITY_BROWSER_RETURN_URLS
+              value: {{ printf "%s/auth/callback" (trimSuffix "/" (required "console.publicURL is required" .Values.console.publicURL)) | quote }}
+            - name: CORS_ALLOWED_ORIGINS
+              value: {{ required "identity.managementOrigins is required" .Values.identity.managementOrigins | join "," | quote }}
+            - name: PRAXIS_IDENTITY_TENANT_ID
+              value: {{ required "identity.initialTenant.tenantID is required" .Values.identity.initialTenant.tenantID | quote }}
+            - name: PRAXIS_IDENTITY_INITIAL_ORGANIZATION_ID
+              value: {{ required "identity.initialTenant.organizationID is required" .Values.identity.initialTenant.organizationID | quote }}
+            - name: PRAXIS_IDENTITY_INITIAL_ORGANIZATION_CODE
+              value: {{ required "identity.initialTenant.organizationCode is required" .Values.identity.initialTenant.organizationCode | quote }}
+            - name: PRAXIS_IDENTITY_INITIAL_ORGANIZATION_NAME
+              value: {{ required "identity.initialTenant.organizationName is required" .Values.identity.initialTenant.organizationName | quote }}
+            - name: PRAXIS_IDENTITY_INITIAL_ADMIN_USER_ID
+              value: {{ required "identity.initialTenant.adminUserID is required" .Values.identity.initialTenant.adminUserID | quote }}
+            - name: PRAXIS_IDENTITY_INITIAL_ADMIN_LOGIN
+              value: {{ required "identity.initialTenant.adminLogin is required" .Values.identity.initialTenant.adminLogin | quote }}
+            - name: PRAXIS_IDENTITY_INITIAL_ADMIN_NAME
+              value: {{ required "identity.initialTenant.adminName is required" .Values.identity.initialTenant.adminName | quote }}
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_RUNTIME_SIGNING_KEY_FILE
+              value: /run/secrets/praxis-identity/runtime-signing-key
+            - name: PRAXIS_SERVICE_WORKLOADS_FILE
+              value: /run/config/praxis-identity/service-workloads.json
+            - name: PRAXIS_IDENTITY_MANAGEMENT_ORIGINS
+              value: {{ required "identity.managementOrigins is required" .Values.identity.managementOrigins | join "," | quote }}
+          ports:
+            - name: http
+              containerPort: 31810
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            {{- if eq .Values.identity.database.driver "sqlite" }}
+            - name: data
+              mountPath: /var/lib/praxis-identity
+            {{- end }}
+            - name: private-files
+              mountPath: /run/secrets/praxis-identity
+              readOnly: true
+            - name: service-workloads
+              mountPath: /run/config/praxis-identity/service-workloads.json
+              subPath: service-workloads.json
+              readOnly: true
+      volumes:
+        {{- if eq .Values.identity.database.driver "sqlite" }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: praxis-identity
+        {{- end }}
+        - name: production-secret-source
+          secret:
+            secretName: {{ required "identity.productionSecrets.existingSecret is required" .Values.identity.productionSecrets.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: {{ .Values.identity.productionSecrets.authDefaultPasswordKey | quote }}
+                path: auth-default-password
+              - key: {{ .Values.identity.productionSecrets.authJWTSecretKey | quote }}
+                path: auth-jwt-secret
+              - key: {{ .Values.identity.productionSecrets.identityDataSecretKey | quote }}
+                path: identity-data-secret-key
+              - key: {{ .Values.identity.productionSecrets.identityOperationsTokenKey | quote }}
+                path: identity-operations-token
+              - key: {{ .Values.identity.productionSecrets.runtimeSigningKey | quote }}
+                path: runtime-signing-key
+        - name: private-files
+          emptyDir:
+            medium: Memory
+        - name: service-workloads
+          configMap:
+            name: {{ required "identity.serviceWorkloads.existingConfigMap is required" .Values.identity.serviceWorkloads.existingConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "identity.serviceWorkloads.configMapKey is required" .Values.identity.serviceWorkloads.configMapKey | quote }}
+                path: service-workloads.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: praxis-identity
+spec:
+  selector:
+    app: praxis-identity
+  ports:
+    - name: http
+      port: 31810
+      targetPort: http
