@@ -69,6 +69,8 @@ spec:
               value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
             - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
               value: /run/config/praxis-identity/identity-jwks.json
+            - name: PRAXIS_CONTROL_SERVICE_ENDPOINT
+              value: {{ required "control.serviceURL is required" .Values.control.serviceURL | quote }}
             - name: PRAXIS_SECRET_ENDPOINT
               value: {{ required "secret.publicURL is required" .Values.secret.publicURL | quote }}
             - name: PRAXIS_LLM_USAGE_ENDPOINT

@@ -49,6 +49,17 @@ data:
         reverse_proxy praxis-control:31900
       }
 
+      @controlService path /api/control-service/v1/*
+      handle @controlService {
+        reverse_proxy praxis-control:31900 {
+          header_up -Cookie
+          header_up -Forwarded
+          header_up -X-Forwarded-For
+          header_up -X-Forwarded-Host
+          header_up -X-Forwarded-Proto
+        }
+      }
+
       {{- if eq .Values.control.runtime.driver "kubernetes" }}
       @runtimeGateway path /api/runtime/v1/runtimes/*
       handle @runtimeGateway {

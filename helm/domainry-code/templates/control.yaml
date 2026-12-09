@@ -69,6 +69,10 @@ spec:
               value: {{ required "identity.publicURL is required" .Values.identity.publicURL | quote }}
             - name: IDENTITY_AUDIENCE
               value: praxis-control
+            - name: PRAXIS_IDENTITY_RUNTIME_ISSUER
+              value: {{ required "identity.runtimeIssuer is required" .Values.identity.runtimeIssuer | quote }}
+            - name: PRAXIS_IDENTITY_TRUST_BUNDLE_FILE
+              value: /run/config/praxis-identity/identity-jwks.json
             - name: IDENTITY_BROWSER_APPLICATION_CREDENTIAL_FILE
               value: /run/secrets/praxis-control/browser-credential
             - name: PRAXIS_CONTROL_BIND_HOST
@@ -147,6 +151,10 @@ spec:
               mountPath: /run/secrets/praxis-control/workload.key
               subPath: private-key
               readOnly: true
+            - name: identity-trust-bundle
+              mountPath: /run/config/praxis-identity/identity-jwks.json
+              subPath: identity-jwks.json
+              readOnly: true
             - name: browser-identity
               mountPath: /run/secrets/praxis-control/browser-credential
               subPath: credential
@@ -195,6 +203,13 @@ spec:
             items:
               - key: {{ required "control.workloadIdentity.privateKeyKey is required" .Values.control.workloadIdentity.privateKeyKey | quote }}
                 path: private-key
+        - name: identity-trust-bundle
+          configMap:
+            name: {{ required "identity.runtimeTrustBundle.existingConfigMap is required" .Values.identity.runtimeTrustBundle.existingConfigMap | quote }}
+            defaultMode: 0444
+            items:
+              - key: {{ required "identity.runtimeTrustBundle.configMapKey is required" .Values.identity.runtimeTrustBundle.configMapKey | quote }}
+                path: identity-jwks.json
         - name: browser-identity
           secret:
             secretName: {{ required "control.browserIdentity.existingSecret is required" .Values.control.browserIdentity.existingSecret | quote }}

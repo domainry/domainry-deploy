@@ -41,6 +41,9 @@ jq -e '
   and (environment("control") | has("PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS"))
   and ((targets("control") | test("context-key|model-token|usage-token|secret-token"; "i")) | not)
   and (targets("control") | contains("/run/secrets/praxis-control/workload.key"))
+  and (environment("control") | .PRAXIS_IDENTITY_RUNTIME_ISSUER == "http://localhost:31810/runtime")
+  and (environment("control") | .PRAXIS_IDENTITY_TRUST_BUNDLE_FILE == "/run/config/praxis-identity/identity-jwks.json")
+  and (targets("control") | contains("/run/config/praxis-identity/identity-jwks.json"))
   and (environment("control") | has("PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID"))
   and (environment("control") | .PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE == "/run/secrets/praxis-control/command-signing.key")
   and (targets("control") | contains("/run/secrets/praxis-control/command-signing.key"))
@@ -74,7 +77,7 @@ jq -e '
   and (environment("identity") | .DATABASE_DRIVER == "sqlite")
   and (environment("identity") | .APP_DB_PATH == "/var/lib/praxis-identity/identity.db")
   and ((environment("identity") | has("DATABASE_DSN")) | not)
-  and ([.services.identity.ports[]? | .host_ip] == ["127.0.0.1"])
+  and ((.services.identity | has("ports")) | not)
   and (command("relay") | contains("--identity-issuer"))
   and (command("relay") | contains("--identity-trust-bundle"))
   and (command("relay") | contains("--public-origin"))
@@ -92,8 +95,10 @@ jq -e '
   and (environment("model") | .PRAXIS_LLM_GATEWAY_DEVELOPMENT_PUBLIC_HOST == "praxis-model")
   and (environment("model") | .PRAXIS_LLM_GATEWAY_PUBLIC_ORIGIN == "http://praxis-model:31940")
   and (environment("model") | .PRAXIS_LLM_GATEWAY_DEVELOPMENT_GUARD_HOST == "guard")
+  and (environment("model") | .PRAXIS_LLM_GATEWAY_DEVELOPMENT_CONTROL_HOST == "control")
+  and (environment("model") | .PRAXIS_CONTROL_SERVICE_ENDPOINT == "http://control:31900")
   and (environment("model") | .PRAXIS_LLM_GUARD_ENDPOINT == "http://guard:31930")
-  and ((.services.model.depends_on | keys) == ["guard", "identity", "secret", "usage"])
+  and ((.services.model.depends_on | keys) == ["control", "guard", "identity", "secret", "usage"])
   and (environment("usage") | has("PRAXIS_LLM_USAGE_WORKLOAD_KEY_ID"))
   and (environment("secret") | has("PRAXIS_SECRET_WORKLOAD_KEY_ID"))
 ' "$document" >/dev/null
@@ -228,6 +233,9 @@ require "$control" 'PRAXIS_RELAY_PUBLIC_ORIGIN'
 reject "$control" 'PRAXIS_CONTROL_DEVELOPMENT_IDENTITY_HOST'
 reject "$control" 'praxis-control-context-key|console-context-key'
 require "$control" 'PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE'
+require "$control" 'PRAXIS_IDENTITY_RUNTIME_ISSUER'
+require "$control" 'PRAXIS_IDENTITY_TRUST_BUNDLE_FILE'
+require "$control" '/run/config/praxis-identity/identity-jwks.json'
 require "$control" 'PRAXIS_NODE_ENROLLMENT_KEY_FILE'
 require "$control" 'PRAXIS_CONTROL_NODE_CONNECTION_POLICY_FILE'
 require "$source_owners" 'PRAXIS_LLM_GUARD_ENDPOINT'
@@ -253,6 +261,7 @@ require "$source_owners" 'PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE'
 require "$source_owners" 'PRAXIS_LLM_USAGE_WORKLOAD_PRIVATE_KEY_FILE'
 require "$source_owners" 'PRAXIS_SECRET_WORKLOAD_PRIVATE_KEY_FILE'
 require "$source_owners" 'PRAXIS_IDENTITY_TRUST_BUNDLE_FILE'
+require "$source_owners" 'PRAXIS_CONTROL_SERVICE_ENDPOINT'
 require "$source_owners" 'DATABASE_DRIVER'
 require "$source_owners" '/var/lib/praxis-llm-gateway/gateway.db'
 require "$source_owners" '/var/lib/praxis-llm-usage/usage.db'
@@ -261,6 +270,20 @@ reject "$source_owners" 'PRAXIS_LLM_(GATEWAY|USAGE)_DATABASE_(DRIVER|DSN|SCHEMA|
 require "$guard" 'DATABASE_DRIVER'
 require "$guard" 'APP_DB_PATH'
 reject "$guard" 'DATABASE_DSN'
+
+if awk '
+  /name: praxis-control/ { control = 1 }
+  control && /^---$/ { exit }
+  control { print }
+' "$network_policy" | grep -Fq 'app: praxis-llm-gateway'; then
+  echo "Gateway bypasses the HTTPS Edge in the Control NetworkPolicy" >&2
+  exit 1
+fi
+
+if ! grep -Fq 'Audience: "praxis-control", Grant: grant{Resource: "runtime_workspace", Action: "resolve"}' "$repository/tools/generate-development-identity.go"; then
+  echo "Gateway Runtime Workspace permission is missing from generated workload identity" >&2
+  exit 1
+fi
 
 require "$kubernetes_control" 'serviceAccountName:[[:space:]]+praxis-control-runtime-driver'
 require "$kubernetes_control" 'expirationSeconds:[[:space:]]+600'
@@ -275,6 +298,8 @@ require "$kubernetes_edge" '@runtimeGateway path /api/runtime/v1/runtimes/\*'
 require "$kubernetes_edge" 'praxis-runtime-gateway\.praxis-runtimes\.svc:32110'
 require "$kubernetes_edge" 'header_up -Authorization'
 require "$kubernetes_edge" 'header_up -Cookie'
+require "$kubernetes_edge" '@controlService path /api/control-service/v1/\*'
+require "$kubernetes_edge" 'header_up -X-Forwarded-For'
 require "$kubernetes_runtime" 'pod-security.kubernetes.io/enforce:[[:space:]]+restricted'
 require "$kubernetes_runtime" 'kind:[[:space:]]+ValidatingAdmissionPolicy'
 require "$kubernetes_runtime" 'failurePolicy:[[:space:]]+Fail'

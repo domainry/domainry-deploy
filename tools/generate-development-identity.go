@@ -186,6 +186,7 @@ func generate(output, tenantID string) error {
 		{ApplicationKey: "praxis-llm-gateway", Permissions: []permission{
 			{Audience: "praxis-identity", Grant: grant{Resource: "permission_catalog", Action: "read"}},
 			{Audience: "praxis-identity", Grant: grant{Resource: "permission_catalog", Action: "reconcile"}},
+			{Audience: "praxis-control", Grant: grant{Resource: "runtime_workspace", Action: "resolve"}},
 			{Audience: "praxis-secret", Grant: grant{Resource: "secret_value", Action: "use"}},
 			{Audience: "praxis-llm-usage", Grant: grant{Resource: "usage", Action: "admit"}},
 			{Audience: "praxis-llm-usage", Grant: grant{Resource: "usage", Action: "settle"}},

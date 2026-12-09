@@ -146,6 +146,7 @@ services:
       PRAXIS_IDENTITY_CATALOG_TENANT_ID: tenant-default
       PRAXIS_LLM_GATEWAY_DEVELOPMENT: "true"
       PRAXIS_LLM_GATEWAY_DEVELOPMENT_IDENTITY_HOST: identity
+      PRAXIS_LLM_GATEWAY_DEVELOPMENT_CONTROL_HOST: control
       PRAXIS_LLM_GATEWAY_DEVELOPMENT_SECRET_HOST: secret
       PRAXIS_LLM_GATEWAY_DEVELOPMENT_USAGE_HOST: usage
       PRAXIS_LLM_GATEWAY_DEVELOPMENT_GUARD_HOST: guard
@@ -155,6 +156,7 @@ services:
       PRAXIS_LLM_GATEWAY_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-llm-gateway/workload.key
       PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
       PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
+      PRAXIS_CONTROL_SERVICE_ENDPOINT: http://control:31900
       PRAXIS_SECRET_ENDPOINT: http://secret:31942
       PRAXIS_LLM_USAGE_ENDPOINT: http://usage:31941
       PRAXIS_LLM_GUARD_ENDPOINT: http://guard:31930
@@ -169,6 +171,8 @@ services:
       - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
     depends_on:
       identity:
+        condition: service_healthy
+      control:
         condition: service_healthy
       usage:
         condition: service_healthy
@@ -272,6 +276,8 @@ services:
       PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS: ${PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS:?set PRAXIS_CONTROL_MANAGEMENT_ALLOWED_ORIGINS}
       PRAXIS_CONTROL_WORKLOAD_KEY_ID: ${PRAXIS_CONTROL_WORKLOAD_KEY_ID:?set PRAXIS_CONTROL_WORKLOAD_KEY_ID}
       PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE: /run/secrets/praxis-control/workload.key
+      PRAXIS_IDENTITY_RUNTIME_ISSUER: http://localhost:31810/runtime
+      PRAXIS_IDENTITY_TRUST_BUNDLE_FILE: /run/config/praxis-identity/identity-jwks.json
       PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID: ${PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID:?set PRAXIS_CONTROL_COMMAND_SIGNING_KEY_ID}
       PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE: /run/secrets/praxis-control/command-signing.key
       PRAXIS_NODE_ENROLLMENT_KEY_FILE: /run/secrets/praxis-control/node-enrollment.key
@@ -283,6 +289,7 @@ services:
     volumes:
       - control-data:/var/lib/praxis-control
       - ${PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE:?set PRAXIS_CONTROL_WORKLOAD_PRIVATE_KEY_FILE}:/run/secrets/praxis-control/workload.key:ro
+      - ${PRAXIS_IDENTITY_TRUST_BUNDLE_FILE:?set PRAXIS_IDENTITY_TRUST_BUNDLE_FILE}:/run/config/praxis-identity/identity-jwks.json:ro
       - ${PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE:?set PRAXIS_CONTROL_COMMAND_SIGNING_KEY_FILE}:/run/secrets/praxis-control/command-signing.key:ro
       - ${PRAXIS_NODE_ENROLLMENT_KEY_FILE:?set PRAXIS_NODE_ENROLLMENT_KEY_FILE}:/run/secrets/praxis-control/node-enrollment.key:ro
       - ./control-node-connections.compose.json:/run/config/praxis-control/node-connections.json:ro
